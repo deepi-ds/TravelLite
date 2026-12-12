@@ -1,0 +1,300 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened reusable helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidTravelStyle(style) {
+      return style in ['Peaceful', 'Adventure', 'Romantic', 'Fun', 'Photography', 'Food Exploration'];
+    }
+
+    function isValidSource(source) {
+      return source in ['google_places', 'openstreetmap', 'wikipedia', 'catalog'];
+    }
+
+    function isValidTravelType(travelType) {
+      return travelType in ['solo', 'couple', 'family', 'friends', 'backpacker', 'luxury'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'homeCity', 'currency', 'travelStyle', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'homeCity', 'currency', 'travelStyle', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 200
+        && data.homeCity is string
+        && data.homeCity.size() >= 1
+        && data.homeCity.size() <= 120
+        && data.currency is string
+        && data.currency.size() == 3
+        && data.currency.matches('^[A-Z]{3}$')
+        && data.travelStyle is string
+        && data.travelStyle.size() <= 40
+        && isValidTravelStyle(data.travelStyle)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedDestination(data) {
+      return data.keys().hasAll([
+          'userId',
+          'destinationId',
+          'source',
+          'sourcePlaceId',
+          'label',
+          'locationLabel',
+          'countryCode',
+          'primaryCategory',
+          'imageUrl',
+          'estimatedDailyUsd',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'destinationId',
+          'source',
+          'sourcePlaceId',
+          'label',
+          'locationLabel',
+          'countryCode',
+          'primaryCategory',
+          'imageUrl',
+          'estimatedDailyUsd',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userId == request.auth.uid
+        && data.destinationId is string
+        && data.destinationId.size() >= 1
+        && data.destinationId.size() <= 128
+        && data.destinationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.source is string
+        && data.source.size() <= 32
+        && isValidSource(data.source)
+        && data.sourcePlaceId is string
+        && data.sourcePlaceId.size() >= 1
+        && data.sourcePlaceId.size() <= 180
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 160
+        && data.locationLabel is string
+        && data.locationLabel.size() <= 180
+        && data.countryCode is string
+        && data.countryCode.size() <= 4
+        && data.primaryCategory is string
+        && data.primaryCategory.size() >= 1
+        && data.primaryCategory.size() <= 80
+        && data.imageUrl is string
+        && data.imageUrl.size() <= 500
+        && (data.imageUrl == '' || data.imageUrl.matches('^https://.*') || data.imageUrl.matches('^/src/assets/.*'))
+        && (data.source != 'google_places' || data.imageUrl == '')
+        && data.estimatedDailyUsd is number
+        && data.estimatedDailyUsd >= 0
+        && data.estimatedDailyUsd <= 100000
+        && data.note is string
+        && data.note.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBudgetPlan(data) {
+      return data.keys().hasAll([
+          'userId',
+          'origin',
+          'destinationName',
+          'countryCode',
+          'days',
+          'travellers',
+          'travelType',
+          'currency',
+          'totalEstimate',
+          'perPersonEstimate',
+          'dailyEstimate',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'origin',
+          'destinationName',
+          'countryCode',
+          'days',
+          'travellers',
+          'travelType',
+          'currency',
+          'totalEstimate',
+          'perPersonEstimate',
+          'dailyEstimate',
+          'createdAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userId == request.auth.uid
+        && data.origin is string
+        && data.origin.size() >= 1
+        && data.origin.size() <= 140
+        && data.destinationName is string
+        && data.destinationName.size() >= 1
+        && data.destinationName.size() <= 160
+        && data.countryCode is string
+        && data.countryCode.size() <= 4
+        && data.days is number
+        && data.days >= 1
+        && data.days <= 60
+        && data.travellers is number
+        && data.travellers >= 1
+        && data.travellers <= 30
+        && data.travelType is string
+        && data.travelType.size() <= 32
+        && isValidTravelType(data.travelType)
+        && data.currency is string
+        && data.currency.size() == 3
+        && data.currency.matches('^[A-Z]{3}$')
+        && data.totalEstimate is number
+        && data.totalEstimate >= 0
+        && data.totalEstimate <= 1000000000
+        && data.perPersonEstimate is number
+        && data.perPersonEstimate >= 0
+        && data.perPersonEstimate <= 1000000000
+        && data.dailyEstimate is number
+        && data.dailyEstimate >= 0
+        && data.dailyEstimate <= 100000000
+        && data.createdAt is timestamp;
+    }
+
+    // Owner-only private user profile (strict PII isolation)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && isOwner(userId)
+        && isValidId(userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'homeCity', 'currency', 'travelStyle', 'updatedAt']);
+      allow delete: if false;
+
+      // Owner-only saved global destinations (Master Gate checks parent user doc)
+      match /savedDestinations/{savedId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(savedId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid
+          && parentUserExists(userId);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(savedId)
+          && isValidSavedDestination(incoming())
+          && incoming().destinationId == savedId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isValidSavedDestination(incoming())
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(savedId)
+          && incoming().userId == existing().userId
+          && incoming().destinationId == existing().destinationId
+          && incoming().source == existing().source
+          && incoming().sourcePlaceId == existing().sourcePlaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'label', 'updatedAt'])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(savedId)
+          && parentUserExists(userId);
+      }
+
+      // Owner-only saved indicative budget plans (Master Gate checks parent user doc)
+      match /budgetPlans/{planId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(planId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid
+          && parentUserExists(userId);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(planId)
+          && isValidBudgetPlan(incoming())
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(planId)
+          && parentUserExists(userId);
+      }
+    }
+  }
+}

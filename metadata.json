@@ -1,0 +1,8 @@
+{
+  "name": "TravelLite",
+  "description": "Smart personal trip planner, offline travel companion, memory journal, and multi-category travel booking hub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
