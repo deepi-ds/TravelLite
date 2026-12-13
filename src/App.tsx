@@ -1,24 +1,41 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { WifiOff } from 'lucide-react';
+import { LogIn, Sparkles, WifiOff, X } from 'lucide-react';
 import { BottomNavigation } from './components/BottomNavigation';
 import { DestinationDetailModal } from './components/DestinationDetailModal';
 import { Navbar } from './components/Navbar';
+import { ProfileOnboardingModal, WelcomeAuthGate } from './components/OnboardingFlow';
 import { ToastStack } from './components/Toast';
 import { INITIAL_DESTINATIONS } from './data/destinations';
-import { DEFAULT_USER } from './data/sampleTrips';
+import { createEmptyUser } from './data/sampleTrips';
 import { useBookings } from './hooks/useBookings';
 import { useMemories } from './hooks/useMemories';
 import { useOffline } from './hooks/useOffline';
 import { useTrips } from './hooks/useTrips';
 import {
   auth,
-  ensureCloudUserProfile,
+  deleteCloudBooking,
+  deleteCloudEmergencyContact,
+  deleteCloudMemory,
+  deleteCloudPackingItem,
+  deleteCloudTrip,
+  getCloudUserProfile,
+  listCloudBookings,
   listCloudBudgetPlans,
+  listCloudEmergencyContacts,
+  listCloudMemories,
+  listCloudPackingItems,
   listCloudSavedDestinations,
+  listCloudTrips,
   removeCloudDestination,
+  saveCloudBooking,
   saveCloudBudgetPlan,
   saveCloudDestination,
+  saveCloudEmergencyContact,
+  saveCloudMemory,
+  saveCloudPackingItem,
+  saveCloudTrip,
+  saveCloudUserProfile,
   signInWithGoogle,
   signOutAccount,
   type CloudBudgetPlan,
@@ -51,10 +68,13 @@ import {
 import {
   createId,
   deleteItem,
-  ensureSeeded,
+  ensurePublicCatalogSeeded,
   getAll,
+  migrateLegacyLocalDataForUser,
   putItem,
-  resetDemoDatabase,
+  putMany,
+  seedIsolatedDemoWorkspace,
+  setActiveStorageNamespace,
   setPreference,
 } from './services/storageService';
 import { fetchWeatherForCity } from './services/weatherService';
@@ -65,16 +85,16 @@ import type {
   EmergencyContact,
   ItineraryActivity,
   ItineraryDay,
+  Memory,
   PackingItem,
   RouteKey,
   ToastMessage,
   TravelMood,
+  Trip,
   User,
   WeatherData,
 } from './types';
 import { addDaysISO, isTripCompleted } from './utils/dateUtils';
-
-const SAVED_GLOBAL_KEY = 'travellite_saved_global_v1';
 
 const ROUTE_TITLES: Record<RouteKey, string> = {
   home: 'TravelLite',
@@ -94,9 +114,14 @@ const ROUTE_TITLES: Record<RouteKey, string> = {
   profile: 'Profile',
 };
 
-function loadLocalSavedGlobal(): CloudSavedDestination[] {
+function savedGlobalKey(namespace: string): string {
+  const safe = (namespace || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'guest';
+  return `travellite_saved_global_${safe}_v1`;
+}
+
+function loadLocalSavedGlobal(namespace: string): CloudSavedDestination[] {
   try {
-    const raw = window.localStorage.getItem(SAVED_GLOBAL_KEY);
+    const raw = window.localStorage.getItem(savedGlobalKey(namespace));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -105,16 +130,54 @@ function loadLocalSavedGlobal(): CloudSavedDestination[] {
   }
 }
 
-function persistLocalSavedGlobal(items: CloudSavedDestination[]) {
+function persistLocalSavedGlobal(namespace: string, items: CloudSavedDestination[]) {
   try {
     // Strip Google Place photo URLs before storing locally as well
     const sanitized = items.map((item) =>
       item.source === 'google_places' ? { ...item, imageUrl: '' } : item
     );
-    window.localStorage.setItem(SAVED_GLOBAL_KEY, JSON.stringify(sanitized.slice(0, 100)));
+    window.localStorage.setItem(savedGlobalKey(namespace), JSON.stringify(sanitized.slice(0, 100)));
   } catch {
     // Ignore storage quota errors in restricted browsing contexts
   }
+}
+
+function mergeById<T extends { id: string }>(localItems: T[], cloudItems: T[]): {
+  merged: T[];
+  localOnly: T[];
+} {
+  const map = new Map<string, T>();
+  for (const item of localItems) map.set(item.id, item);
+  const cloudIds = new Set<string>();
+  for (const item of cloudItems) {
+    cloudIds.add(item.id);
+    map.set(item.id, item);
+  }
+  const localOnly = localItems.filter((item) => !cloudIds.has(item.id));
+  return { merged: Array.from(map.values()), localOnly };
+}
+
+function mergeMemoriesPreservingLocalPhotos(localItems: Memory[], cloudItems: Memory[]): {
+  merged: Memory[];
+  localOnly: Memory[];
+} {
+  const localPhotoById = new Map<string, string>();
+  for (const m of localItems) {
+    if (m.image) localPhotoById.set(m.id, m.image);
+  }
+  const map = new Map<string, Memory>();
+  for (const item of localItems) map.set(item.id, item);
+  const cloudIds = new Set<string>();
+  for (const item of cloudItems) {
+    cloudIds.add(item.id);
+    const localPhoto = localPhotoById.get(item.id);
+    map.set(item.id, {
+      ...item,
+      image: item.image || localPhoto,
+    });
+  }
+  const localOnly = localItems.filter((item) => !cloudIds.has(item.id));
+  return { merged: Array.from(map.values()), localOnly };
 }
 
 function buildItineraryFromDestination(dest: Destination, days: number): ItineraryDay[] {
@@ -160,16 +223,18 @@ export default function App() {
   const [prevRoute, setPrevRoute] = useState<RouteKey>('home');
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
-  // Firebase Auth + cloud sync
+  // Auth, Demo Mode & Onboarding states
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [savedGlobalDestinations, setSavedGlobalDestinations] = useState<CloudSavedDestination[]>(
-    () => loadLocalSavedGlobal()
-  );
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [guestBrowse, setGuestBrowse] = useState(false);
+  const [needsOnboarding, setNeedsOnboarding] = useState(false);
+
+  const [savedGlobalDestinations, setSavedGlobalDestinations] = useState<CloudSavedDestination[]>([]);
   const [savedBudgetPlans, setSavedBudgetPlans] = useState<CloudBudgetPlan[]>([]);
   const [currencies, setCurrencies] = useState<CurrencyRateItem[]>([]);
 
-  const [user, setUser] = useState<User>(DEFAULT_USER);
+  const [user, setUser] = useState<User>(() => createEmptyUser());
   const [destinations, setDestinations] = useState<Destination[]>(INITIAL_DESTINATIONS);
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [packingItems, setPackingItems] = useState<PackingItem[]>([]);
@@ -199,6 +264,7 @@ export default function App() {
   }>({ category: 'bus', destination: '', nonce: 0 });
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const lastNamespaceRef = useRef<string>('');
 
   const {
     isOffline,
@@ -209,9 +275,60 @@ export default function App() {
     refreshOfflineCache,
   } = useOffline();
 
+  const canCloudSync = Boolean(firebaseUser?.uid && !isDemoMode && !isOffline && !needsOnboarding);
+  const activeNamespace = firebaseUser?.uid ? firebaseUser.uid : isDemoMode ? 'demo' : 'guest';
+
+  const tripSync = useMemo(
+    () => ({
+      onUpsert: (trip: Trip) => {
+        if (canCloudSync && firebaseUser?.uid) {
+          return saveCloudTrip(firebaseUser.uid, trip).catch(() => {});
+        }
+      },
+      onDelete: (tripId: string) => {
+        if (canCloudSync && firebaseUser?.uid) {
+          return deleteCloudTrip(firebaseUser.uid, tripId).catch(() => {});
+        }
+      },
+    }),
+    [canCloudSync, firebaseUser?.uid]
+  );
+
+  const bookingSync = useMemo(
+    () => ({
+      onUpsert: (booking: Booking) => {
+        if (canCloudSync && firebaseUser?.uid) {
+          return saveCloudBooking(firebaseUser.uid, booking).catch(() => {});
+        }
+      },
+      onDelete: (bookingId: string) => {
+        if (canCloudSync && firebaseUser?.uid) {
+          return deleteCloudBooking(firebaseUser.uid, bookingId).catch(() => {});
+        }
+      },
+    }),
+    [canCloudSync, firebaseUser?.uid]
+  );
+
+  const memorySync = useMemo(
+    () => ({
+      onUpsert: (memory: Memory) => {
+        if (canCloudSync && firebaseUser?.uid) {
+          return saveCloudMemory(firebaseUser.uid, memory).catch(() => {});
+        }
+      },
+      onDelete: (memoryId: string) => {
+        if (canCloudSync && firebaseUser?.uid) {
+          return deleteCloudMemory(firebaseUser.uid, memoryId).catch(() => {});
+        }
+      },
+    }),
+    [canCloudSync, firebaseUser?.uid]
+  );
+
   const {
     trips,
-    loadTrips,
+    replaceTrips,
     createTrip,
     updateTrip,
     removeTrip,
@@ -221,17 +338,18 @@ export default function App() {
     reorderActivity,
     addDay,
     updateBundleExpenses,
-  } = useTrips();
+  } = useTrips(tripSync);
 
-  const { memories, loadMemories, addMemory, updateMemory, removeMemory } = useMemories();
+  const { memories, replaceMemories, addMemory, updateMemory, removeMemory } =
+    useMemories(memorySync);
   const {
     bookings,
-    loadBookings,
+    replaceBookings,
     addBooking,
     updateBookingStatus,
     linkBookingToTrip,
     removeBooking,
-  } = useBookings();
+  } = useBookings(bookingSync);
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = createId('toast');
@@ -252,47 +370,259 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setFirebaseUser(u);
+      if (u) {
+        setIsDemoMode(false);
+        setGuestBrowse(true);
+      }
       setAuthReady(true);
     });
     return () => unsub();
   }, []);
 
-  // Hydrate cloud profile, saved worldwide places, and saved budget estimates once auth is ready
-  useEffect(() => {
-    if (!authReady || !firebaseUser?.uid || isOffline) {
-      if (authReady && !firebaseUser) setSavedBudgetPlans([]);
+  // Hydrate isolated per-UID or demo/guest workspace whenever account identity changes
+  const hydrateWorkspace = useCallback(async () => {
+    if (!authReady) return;
+
+    const uid = firebaseUser?.uid || '';
+    const targetNamespace = uid || (isDemoMode ? 'demo' : 'guest');
+
+    if (lastNamespaceRef.current !== targetNamespace) {
+      // Immediately clear in-memory personal data on account change so User A never flashes to User B
+      setUser(createEmptyUser({ id: uid }));
+      replaceTrips([]);
+      replaceBookings([]);
+      replaceMemories([]);
+      setContacts([]);
+      setPackingItems([]);
+      setSavedGlobalDestinations([]);
+      setSavedBudgetPlans([]);
+      setSelectedTripId('');
+      setNeedsOnboarding(false);
+      lastNamespaceRef.current = targetNamespace;
+    }
+
+    setActiveStorageNamespace(targetNamespace);
+    await ensurePublicCatalogSeeded();
+    const publicDests = await getAll<Destination>('destinations');
+    if (publicDests.length > 0) setDestinations(publicDests);
+
+    if (!uid && isDemoMode) {
+      const existingDemoUsers = await getAll<User>('users', 'demo');
+      if (existingDemoUsers.length === 0) {
+        await seedIsolatedDemoWorkspace();
+      }
+      const [demoUsers, demoTrips, demoMemories, demoBookings, demoContacts, demoPacking] =
+        await Promise.all([
+          getAll<User>('users', 'demo'),
+          getAll<Trip>('trips', 'demo'),
+          getAll<Memory>('memories', 'demo'),
+          getAll<Booking>('bookings', 'demo'),
+          getAll<EmergencyContact>('emergencyContacts', 'demo'),
+          getAll<PackingItem>('packingItems', 'demo'),
+        ]);
+      setUser(demoUsers[0] ?? createEmptyUser());
+      replaceTrips(demoTrips);
+      replaceMemories(demoMemories);
+      replaceBookings(demoBookings);
+      setContacts(demoContacts);
+      setPackingItems(demoPacking);
+      setSavedGlobalDestinations(loadLocalSavedGlobal('demo'));
+      setSavedBudgetPlans([]);
+      setNeedsOnboarding(false);
+      setReady(true);
       return;
     }
-    let cancelled = false;
-    const uid = firebaseUser.uid;
-    ensureCloudUserProfile({
-      uid,
-      displayName: firebaseUser.displayName || user.name,
-      email: firebaseUser.email || user.email,
-      homeCity: user.preferences.homeCity,
-      currency: user.preferences.currency || 'INR',
-      travelStyle: user.preferences.travelStyle,
-    }).catch(() => {});
 
-    Promise.all([listCloudSavedDestinations(uid), listCloudBudgetPlans(uid)])
-      .then(([cloudSaved, cloudPlans]) => {
-        if (cancelled) return;
-        setSavedGlobalDestinations((localItems) => {
-          const map: Record<string, CloudSavedDestination> = {};
-          for (const item of localItems) map[item.destinationId] = item;
-          for (const item of cloudSaved) map[item.destinationId] = item;
-          const merged = Object.values(map);
-          persistLocalSavedGlobal(merged);
-          return merged;
-        });
-        setSavedBudgetPlans(cloudPlans);
-      })
-      .catch(() => {});
+    if (!uid && !isDemoMode) {
+      // Guest browse starts empty without sample profile/trips
+      const [guestUsers, guestTrips, guestMemories, guestBookings, guestContacts, guestPacking] =
+        await Promise.all([
+          getAll<User>('users', 'guest'),
+          getAll<Trip>('trips', 'guest'),
+          getAll<Memory>('memories', 'guest'),
+          getAll<Booking>('bookings', 'guest'),
+          getAll<EmergencyContact>('emergencyContacts', 'guest'),
+          getAll<PackingItem>('packingItems', 'guest'),
+        ]);
+      setUser(guestUsers[0] ?? createEmptyUser());
+      replaceTrips(guestTrips);
+      replaceMemories(guestMemories);
+      replaceBookings(guestBookings);
+      setContacts(guestContacts);
+      setPackingItems(guestPacking);
+      setSavedGlobalDestinations(loadLocalSavedGlobal('guest'));
+      setSavedBudgetPlans([]);
+      setNeedsOnboarding(false);
+      setReady(true);
+      return;
+    }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, firebaseUser?.uid, isOffline]);
+    // Authenticated real user workspace (UID-scoped)
+    await migrateLegacyLocalDataForUser(uid);
+
+    const [localUsers, localTrips, localMemories, localBookings, localContacts, localPacking] =
+      await Promise.all([
+        getAll<User>('users', uid),
+        getAll<Trip>('trips', uid),
+        getAll<Memory>('memories', uid),
+        getAll<Booking>('bookings', uid),
+        getAll<EmergencyContact>('emergencyContacts', uid),
+        getAll<PackingItem>('packingItems', uid),
+      ]);
+
+    const localSavedGlobal = loadLocalSavedGlobal(uid);
+    const localProfile = localUsers[0];
+
+    if (localProfile) {
+      setUser(localProfile);
+    } else {
+      setUser(
+        createEmptyUser({
+          id: uid,
+          name: firebaseUser?.displayName || '',
+          email: firebaseUser?.email || '',
+          onboardingCompleted: false,
+        })
+      );
+    }
+    replaceTrips(localTrips);
+    replaceMemories(localMemories);
+    replaceBookings(localBookings);
+    setContacts(localContacts);
+    setPackingItems(localPacking);
+    setSavedGlobalDestinations(localSavedGlobal);
+
+    if (isOffline) {
+      setNeedsOnboarding(!(localProfile && localProfile.onboardingCompleted));
+      setReady(true);
+      return;
+    }
+
+    try {
+      let cloudProfile = await getCloudUserProfile(uid);
+
+      if (!cloudProfile) {
+        if (localProfile && localProfile.onboardingCompleted && localProfile.name && localProfile.email) {
+          cloudProfile = await saveCloudUserProfile({
+            ...localProfile,
+            id: uid,
+          });
+        } else {
+          // Brand-new Google user: wait for onboarding form submission before creating /users/{uid}
+          setUser(
+            createEmptyUser({
+              id: uid,
+              name: firebaseUser?.displayName || '',
+              email: firebaseUser?.email || '',
+              onboardingCompleted: false,
+            })
+          );
+          setNeedsOnboarding(true);
+          setReady(true);
+          return;
+        }
+      }
+
+      const mergedProfile: User = {
+        ...cloudProfile,
+        avatar: localProfile?.avatar,
+      };
+      setUser(mergedProfile);
+      await putItem<User>('users', mergedProfile, uid);
+      setPreference('travelStyle', mergedProfile.preferences.travelStyle, uid);
+      setPreference('homeCity', mergedProfile.preferences.homeCity, uid);
+      setPreference('currency', mergedProfile.preferences.currency || 'INR', uid);
+
+      if (mergedProfile.onboardingCompleted === false) {
+        setNeedsOnboarding(true);
+        setReady(true);
+        return;
+      }
+      setNeedsOnboarding(false);
+
+      const [
+        cloudSaved,
+        cloudPlans,
+        cloudTrips,
+        cloudBookings,
+        cloudMemories,
+        cloudContacts,
+        cloudPacking,
+      ] = await Promise.all([
+        listCloudSavedDestinations(uid),
+        listCloudBudgetPlans(uid),
+        listCloudTrips(uid),
+        listCloudBookings(uid),
+        listCloudMemories(uid),
+        listCloudEmergencyContacts(uid),
+        listCloudPackingItems(uid),
+      ]);
+
+      // Merge local & cloud saved destinations
+      const savedMap: Record<string, CloudSavedDestination> = {};
+      const cloudSavedIds = new Set<string>();
+      for (const item of localSavedGlobal) savedMap[item.destinationId] = item;
+      for (const item of cloudSaved) {
+        cloudSavedIds.add(item.destinationId);
+        savedMap[item.destinationId] = item;
+      }
+      const localOnlySaved = localSavedGlobal.filter((s) => !cloudSavedIds.has(s.destinationId));
+      const mergedSaved = Object.values(savedMap);
+      persistLocalSavedGlobal(uid, mergedSaved);
+      setSavedGlobalDestinations(mergedSaved);
+      for (const s of localOnlySaved) {
+        const { userId: _u, ...payload } = s;
+        saveCloudDestination(uid, payload).catch(() => {});
+      }
+
+      setSavedBudgetPlans(cloudPlans);
+
+      const tripMerge = mergeById(localTrips, cloudTrips);
+      replaceTrips(tripMerge.merged);
+      if (tripMerge.merged.length > 0) await putMany('trips', tripMerge.merged, uid);
+      for (const t of tripMerge.localOnly) saveCloudTrip(uid, t).catch(() => {});
+
+      const bookingMerge = mergeById(localBookings, cloudBookings);
+      replaceBookings(bookingMerge.merged);
+      if (bookingMerge.merged.length > 0) await putMany('bookings', bookingMerge.merged, uid);
+      for (const b of bookingMerge.localOnly) saveCloudBooking(uid, b).catch(() => {});
+
+      const memoryMerge = mergeMemoriesPreservingLocalPhotos(localMemories, cloudMemories);
+      replaceMemories(memoryMerge.merged);
+      if (memoryMerge.merged.length > 0) await putMany('memories', memoryMerge.merged, uid);
+      for (const m of memoryMerge.localOnly) saveCloudMemory(uid, m).catch(() => {});
+
+      const contactMerge = mergeById(localContacts, cloudContacts);
+      setContacts(contactMerge.merged);
+      if (contactMerge.merged.length > 0) {
+        await putMany('emergencyContacts', contactMerge.merged, uid);
+      }
+      for (const c of contactMerge.localOnly) saveCloudEmergencyContact(uid, c).catch(() => {});
+
+      const packingMerge = mergeById(localPacking, cloudPacking);
+      setPackingItems(packingMerge.merged);
+      if (packingMerge.merged.length > 0) await putMany('packingItems', packingMerge.merged, uid);
+      for (const p of packingMerge.localOnly) saveCloudPackingItem(uid, p).catch(() => {});
+    } catch {
+      // Firestore errors logged via handleFirestoreError; local offline cache remains usable
+    }
+
+    setReady(true);
+  }, [
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.displayName,
+    firebaseUser?.email,
+    isDemoMode,
+    isOffline,
+    replaceTrips,
+    replaceBookings,
+    replaceMemories,
+  ]);
+
+  useEffect(() => {
+    void hydrateWorkspace();
+  }, [hydrateWorkspace]);
 
   // Load currency rates once when online
   useEffect(() => {
@@ -307,28 +637,6 @@ export default function App() {
       cancelled = true;
     };
   }, [isOffline]);
-
-  const hydrateAll = useCallback(async () => {
-    await ensureSeeded();
-    const [storedUsers, storedDests, storedContacts, storedPacking] = await Promise.all([
-      getAll<User>('users'),
-      getAll<Destination>('destinations'),
-      getAll<EmergencyContact>('emergencyContacts'),
-      getAll<PackingItem>('packingItems'),
-      loadTrips(),
-      loadMemories(),
-      loadBookings(),
-    ]);
-    if (storedUsers[0]) setUser(storedUsers[0]);
-    if (storedDests.length > 0) setDestinations(storedDests);
-    setContacts(storedContacts);
-    setPackingItems(storedPacking);
-    setReady(true);
-  }, [loadTrips, loadMemories, loadBookings]);
-
-  useEffect(() => {
-    void hydrateAll();
-  }, [hydrateAll]);
 
   // Keep home weather synchronized with next upcoming trip city
   useEffect(() => {
@@ -387,28 +695,54 @@ export default function App() {
 
   const handleUpdateUser = useCallback(
     async (updated: User) => {
-      setUser(updated);
-      await putItem('users', updated);
-      setPreference('travelStyle', updated.preferences.travelStyle);
-      setPreference('homeCity', updated.preferences.homeCity);
-      setPreference('currency', updated.preferences.currency || 'INR');
-      if (firebaseUser?.uid && !isOffline) {
-        ensureCloudUserProfile({
-          uid: firebaseUser.uid,
-          displayName: updated.name,
-          email: firebaseUser.email || updated.email,
-          homeCity: updated.preferences.homeCity,
-          currency: updated.preferences.currency || 'INR',
-          travelStyle: updated.preferences.travelStyle,
-        }).catch(() => {});
+      const scopedUser: User = {
+        ...updated,
+        id: firebaseUser?.uid || updated.id || activeNamespace,
+      };
+      setUser(scopedUser);
+      await putItem('users', scopedUser, activeNamespace);
+      setPreference('travelStyle', scopedUser.preferences.travelStyle, activeNamespace);
+      setPreference('homeCity', scopedUser.preferences.homeCity, activeNamespace);
+      setPreference('currency', scopedUser.preferences.currency || 'INR', activeNamespace);
+      if (firebaseUser?.uid && !isDemoMode && !isOffline) {
+        await saveCloudUserProfile({
+          ...scopedUser,
+          id: firebaseUser.uid,
+          email: scopedUser.email || firebaseUser.email || '',
+        });
       }
     },
-    [firebaseUser, isOffline]
+    [firebaseUser?.uid, firebaseUser?.email, activeNamespace, isDemoMode, isOffline]
+  );
+
+  const handleCompleteOnboarding = useCallback(
+    async (profile: User) => {
+      if (!firebaseUser?.uid) return;
+      const completedProfile: User = {
+        ...profile,
+        id: firebaseUser.uid,
+        onboardingCompleted: true,
+      };
+      if (!isOffline) {
+        await saveCloudUserProfile(completedProfile);
+      }
+      await putItem('users', completedProfile, firebaseUser.uid);
+      setPreference('travelStyle', completedProfile.preferences.travelStyle, firebaseUser.uid);
+      setPreference('homeCity', completedProfile.preferences.homeCity, firebaseUser.uid);
+      setPreference('currency', completedProfile.preferences.currency || 'INR', firebaseUser.uid);
+      setUser(completedProfile);
+      setNeedsOnboarding(false);
+      setRoute('home');
+      notify(`Welcome to TravelLite, ${completedProfile.name.split(/\s+/)[0]}!`);
+    },
+    [firebaseUser?.uid, isOffline, notify]
   );
 
   const handleSignInGoogle = useCallback(async () => {
     try {
       const cred = await signInWithGoogle();
+      setIsDemoMode(false);
+      setGuestBrowse(true);
       notify(`Signed in as ${cred.user.displayName || cred.user.email || 'traveller'}.`);
     } catch {
       notify('Google sign-in was cancelled or unavailable in this window.', 'info');
@@ -417,9 +751,46 @@ export default function App() {
 
   const handleSignOutGoogle = useCallback(async () => {
     await signOutAccount();
+    setUser(createEmptyUser());
+    replaceTrips([]);
+    replaceBookings([]);
+    replaceMemories([]);
+    setContacts([]);
+    setPackingItems([]);
+    setSavedGlobalDestinations([]);
     setSavedBudgetPlans([]);
-    notify('Signed out. Local trips remain stored on this device.', 'info');
-  }, [notify]);
+    setNeedsOnboarding(false);
+    setIsDemoMode(false);
+    setGuestBrowse(false);
+    setRoute('home');
+    notify('Signed out safely.', 'info');
+  }, [notify, replaceTrips, replaceBookings, replaceMemories]);
+
+  const handleEnterDemoMode = useCallback(async () => {
+    if (firebaseUser) {
+      await signOutAccount();
+    }
+    await seedIsolatedDemoWorkspace();
+    setIsDemoMode(true);
+    setGuestBrowse(true);
+    setRoute('home');
+    notify('Entered isolated Demo Mode (sample data only).', 'info');
+  }, [firebaseUser, notify]);
+
+  const handleExitDemoMode = useCallback(async () => {
+    setIsDemoMode(false);
+    setGuestBrowse(false);
+    setUser(createEmptyUser());
+    replaceTrips([]);
+    replaceBookings([]);
+    replaceMemories([]);
+    setContacts([]);
+    setPackingItems([]);
+    setSavedGlobalDestinations([]);
+    setSavedBudgetPlans([]);
+    setRoute('home');
+    notify('Exited Demo Mode.', 'info');
+  }, [notify, replaceTrips, replaceBookings, replaceMemories]);
 
   const handleToggleSaveGlobal = useCallback(
     async (dest: GlobalDestination) => {
@@ -427,18 +798,18 @@ export default function App() {
       if (exists) {
         setSavedGlobalDestinations((prev) => {
           const next = prev.filter((item) => item.destinationId !== dest.id);
-          persistLocalSavedGlobal(next);
+          persistLocalSavedGlobal(activeNamespace, next);
           return next;
         });
         notify(`Removed ${dest.destination_name} from saved places.`, 'info');
-        if (firebaseUser?.uid && !isOffline) {
+        if (canCloudSync && firebaseUser?.uid) {
           removeCloudDestination(firebaseUser.uid, dest.id).catch(() => {});
         }
         return;
       }
 
       const record: CloudSavedDestination = {
-        userId: firebaseUser?.uid || 'local',
+        userId: firebaseUser?.uid || activeNamespace,
         destinationId: dest.id,
         source: dest.source,
         sourcePlaceId: dest.source_place_id || dest.id,
@@ -453,31 +824,31 @@ export default function App() {
 
       setSavedGlobalDestinations((prev) => {
         const next = [record, ...prev.filter((p) => p.destinationId !== dest.id)];
-        persistLocalSavedGlobal(next);
+        persistLocalSavedGlobal(activeNamespace, next);
         return next;
       });
       notify(`Saved ${dest.destination_name}.`);
-      if (firebaseUser?.uid && !isOffline) {
+      if (canCloudSync && firebaseUser?.uid) {
         const { userId: _uid, ...payload } = record;
         saveCloudDestination(firebaseUser.uid, payload).catch(() => {});
       }
     },
-    [savedGlobalIds, firebaseUser?.uid, isOffline, notify]
+    [savedGlobalIds, activeNamespace, canCloudSync, firebaseUser?.uid, notify]
   );
 
   const handleRemoveSavedGlobal = useCallback(
     (destinationId: string) => {
       setSavedGlobalDestinations((prev) => {
         const next = prev.filter((item) => item.destinationId !== destinationId);
-        persistLocalSavedGlobal(next);
+        persistLocalSavedGlobal(activeNamespace, next);
         return next;
       });
       notify('Removed destination from saved list.', 'info');
-      if (firebaseUser?.uid && !isOffline) {
+      if (canCloudSync && firebaseUser?.uid) {
         removeCloudDestination(firebaseUser.uid, destinationId).catch(() => {});
       }
     },
-    [firebaseUser?.uid, isOffline, notify]
+    [activeNamespace, canCloudSync, firebaseUser?.uid, notify]
   );
 
   const handleSaveBudgetPlan = useCallback(
@@ -622,7 +993,7 @@ export default function App() {
       } else {
         notify(
           saved.recordKind === 'demo-draft'
-            ? 'Saved demo booking draft to My Bookings (no payment charged).'
+            ? 'Saved booking draft to My Bookings (no payment charged).'
             : 'Saved external booking reference offline.'
         );
       }
@@ -634,9 +1005,12 @@ export default function App() {
     async (name: string, category: PackingItem['category']) => {
       const item: PackingItem = { id: createId('pk'), name, category, isPacked: false };
       setPackingItems((prev) => [item, ...prev]);
-      await putItem('packingItems', item);
+      await putItem('packingItems', item, activeNamespace);
+      if (canCloudSync && firebaseUser?.uid) {
+        saveCloudPackingItem(firebaseUser.uid, item).catch(() => {});
+      }
     },
-    []
+    [activeNamespace, canCloudSync, firebaseUser?.uid]
   );
 
   const handleTogglePacking = useCallback(
@@ -645,41 +1019,70 @@ export default function App() {
       if (!existing) return;
       const updated = { ...existing, isPacked: !existing.isPacked };
       setPackingItems((prev) => prev.map((i) => (i.id === id ? updated : i)));
-      await putItem('packingItems', updated);
+      await putItem('packingItems', updated, activeNamespace);
+      if (canCloudSync && firebaseUser?.uid) {
+        saveCloudPackingItem(firebaseUser.uid, updated).catch(() => {});
+      }
     },
-    [packingItems]
+    [packingItems, activeNamespace, canCloudSync, firebaseUser?.uid]
   );
 
-  const handleRemovePacking = useCallback(async (id: string) => {
-    setPackingItems((prev) => prev.filter((i) => i.id !== id));
-    await deleteItem('packingItems', id);
-  }, []);
+  const handleRemovePacking = useCallback(
+    async (id: string) => {
+      setPackingItems((prev) => prev.filter((i) => i.id !== id));
+      await deleteItem('packingItems', id, activeNamespace);
+      if (canCloudSync && firebaseUser?.uid) {
+        deleteCloudPackingItem(firebaseUser.uid, id).catch(() => {});
+      }
+    },
+    [activeNamespace, canCloudSync, firebaseUser?.uid]
+  );
 
   const handleClearPacked = useCallback(async () => {
     const packedIds = packingItems.filter((i) => i.isPacked).map((i) => i.id);
     setPackingItems((prev) => prev.filter((i) => !i.isPacked));
-    await Promise.all(packedIds.map((id) => deleteItem('packingItems', id)));
+    await Promise.all(packedIds.map((id) => deleteItem('packingItems', id, activeNamespace)));
+    if (canCloudSync && firebaseUser?.uid) {
+      await Promise.all(
+        packedIds.map((id) => deleteCloudPackingItem(firebaseUser.uid, id).catch(() => {}))
+      );
+    }
     notify('Cleared packed items.');
-  }, [packingItems, notify]);
+  }, [packingItems, activeNamespace, canCloudSync, firebaseUser?.uid, notify]);
 
-  const handleAddContact = useCallback(async (input: Omit<EmergencyContact, 'id'>) => {
-    const created: EmergencyContact = { ...input, id: createId('ec') };
-    setContacts((prev) => [...prev, created]);
-    await putItem('emergencyContacts', created);
-  }, []);
+  const handleAddContact = useCallback(
+    async (input: Omit<EmergencyContact, 'id'>) => {
+      const created: EmergencyContact = { ...input, id: createId('ec') };
+      setContacts((prev) => [...prev, created]);
+      await putItem('emergencyContacts', created, activeNamespace);
+      if (canCloudSync && firebaseUser?.uid) {
+        saveCloudEmergencyContact(firebaseUser.uid, created).catch(() => {});
+      }
+    },
+    [activeNamespace, canCloudSync, firebaseUser?.uid]
+  );
 
-  const handleUpdateContact = useCallback(async (updated: EmergencyContact) => {
-    setContacts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    await putItem('emergencyContacts', updated);
-  }, []);
+  const handleUpdateContact = useCallback(
+    async (updated: EmergencyContact) => {
+      setContacts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      await putItem('emergencyContacts', updated, activeNamespace);
+      if (canCloudSync && firebaseUser?.uid) {
+        saveCloudEmergencyContact(firebaseUser.uid, updated).catch(() => {});
+      }
+    },
+    [activeNamespace, canCloudSync, firebaseUser?.uid]
+  );
 
   const handleDeleteContact = useCallback(
     async (id: string) => {
       setContacts((prev) => prev.filter((c) => c.id !== id));
-      await deleteItem('emergencyContacts', id);
+      await deleteItem('emergencyContacts', id, activeNamespace);
+      if (canCloudSync && firebaseUser?.uid) {
+        deleteCloudEmergencyContact(firebaseUser.uid, id).catch(() => {});
+      }
       notify('Emergency contact deleted.');
     },
-    [notify]
+    [activeNamespace, canCloudSync, firebaseUser?.uid, notify]
   );
 
   const activeTrip = trips.find((t) => t.id === selectedTripId) ?? trips[0];
@@ -730,6 +1133,39 @@ export default function App() {
     navigate('bookings');
   };
 
+  // Hold before rendering authenticated/welcome shell until auth state resolves
+  if (!authReady) {
+    return (
+      <div className="min-h-dvh bg-[#FAF9F4] flex items-center justify-center px-6">
+        <div className="w-full max-w-md space-y-4 animate-pulse">
+          <div className="h-8 w-40 rounded-xl bg-[#DDF3ED]" />
+          <div className="h-44 rounded-3xl bg-white border border-[#18323B]/8" />
+        </div>
+      </div>
+    );
+  }
+
+  // Fresh unauthenticated arrival screen (no demo user injected automatically)
+  if (!firebaseUser && !isDemoMode && !guestBrowse) {
+    return (
+      <>
+        <WelcomeAuthGate
+          isOffline={isOffline}
+          onSignInGoogle={handleSignInGoogle}
+          onContinueAsGuest={() => {
+            setGuestBrowse(true);
+            setRoute('home');
+          }}
+          onEnterDemoMode={handleEnterDemoMode}
+        />
+        <ToastStack
+          toasts={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-[#FAF9F4] text-[#18323B] flex flex-col">
       {quotaExceeded && (
@@ -775,6 +1211,61 @@ export default function App() {
         />
 
         <div className="flex-1 lg:pl-64 min-w-0 flex flex-col">
+          {isDemoMode && !firebaseUser && (
+            <div
+              role="status"
+              className="bg-[#DDF3ED] border-b border-[#087F8C]/20 text-[#18323B] px-4 sm:px-6 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Sparkles className="w-4 h-4 text-[#087F8C] shrink-0" />
+                <span>
+                  Demo Mode · Viewing isolated sample profile & trips. Sign in with Google to create your own clean private account.
+                </span>
+              </span>
+              <div className="flex items-center gap-3">
+                {!isOffline && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSignInGoogle()}
+                    className="inline-flex items-center gap-1 font-semibold text-[#06636E] hover:underline cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign in</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleExitDemoMode()}
+                  className="inline-flex items-center gap-1 font-semibold text-[#C4462E] hover:underline cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Exit demo</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!firebaseUser && !isDemoMode && guestBrowse && (
+            <div
+              role="status"
+              className="bg-white border-b border-[#18323B]/8 text-[#4A636C] px-4 sm:px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                Browsing as guest · Sign in with Google to create your profile and sync trips across devices.
+              </span>
+              {!isOffline && (
+                <button
+                  type="button"
+                  onClick={() => void handleSignInGoogle()}
+                  className="inline-flex items-center gap-1 font-semibold text-[#087F8C] hover:underline cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Continue with Google</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {isOffline && (
             <div
               role="status"
@@ -937,6 +1428,7 @@ export default function App() {
                     destinations={destinations}
                     initialMood={moodSeed}
                     defaultCity={user.preferences.homeCity}
+                    isOffline={isOffline}
                     onSaveRecommendation={handleSaveSuggestedTrip}
                     onSelectDestination={setSelectedDestination}
                   />
@@ -946,6 +1438,7 @@ export default function App() {
                   <SurpriseMe
                     destinations={destinations}
                     defaultCity={user.preferences.homeCity}
+                    isOffline={isOffline}
                     onSaveTrip={handleSaveSuggestedTrip}
                     onSelectDestination={setSelectedDestination}
                   />
@@ -955,6 +1448,7 @@ export default function App() {
                   <MyTrips
                     trips={trips}
                     bookings={bookings}
+                    isOffline={isOffline}
                     defaultCity={user.preferences.homeCity}
                     prefillDestination={prefillTripDest}
                     onClearPrefill={() => setPrefillTripDest(null)}
@@ -1095,6 +1589,7 @@ export default function App() {
                           }
                         : null
                     }
+                    isDemoMode={isDemoMode}
                     savedGlobalDestinations={savedGlobalDestinations}
                     currencies={currencies}
                     destinations={destinations}
@@ -1104,6 +1599,8 @@ export default function App() {
                     swReady={swReady}
                     onSignInGoogle={handleSignInGoogle}
                     onSignOutGoogle={handleSignOutGoogle}
+                    onEnterDemoMode={handleEnterDemoMode}
+                    onExitDemoMode={handleExitDemoMode}
                     onOpenSavedGlobal={(saved) => openGlobalDetails(saved.destinationId)}
                     onRemoveSavedGlobal={handleRemoveSavedGlobal}
                     onToggleOfflinePreview={handleToggleOfflinePreview}
@@ -1113,9 +1610,9 @@ export default function App() {
                     onSelectDestination={setSelectedDestination}
                     onOpenTrip={openTripDetails}
                     onResetDemoData={async () => {
-                      await resetDemoDatabase();
-                      await hydrateAll();
-                      notify('Restored default sample data.');
+                      await seedIsolatedDemoWorkspace();
+                      await hydrateWorkspace();
+                      notify('Restored Demo Mode sample data.');
                     }}
                     onNotify={notify}
                   />
@@ -1149,6 +1646,17 @@ export default function App() {
           navigate('weather-assistant');
         }}
       />
+
+      {firebaseUser && needsOnboarding && ready && (
+        <ProfileOnboardingModal
+          uid={firebaseUser.uid}
+          initialName={user.name || firebaseUser.displayName || ''}
+          initialEmail={user.email || firebaseUser.email || ''}
+          currencies={currencies}
+          onComplete={handleCompleteOnboarding}
+          onSignOut={handleSignOutGoogle}
+        />
+      )}
 
       <ToastStack
         toasts={toasts}

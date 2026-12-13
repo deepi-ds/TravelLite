@@ -52,7 +52,7 @@ export type ArtworkVariant =
   | 'coffee-slopes';
 
 export interface UserPreferences {
-  travelStyle: TravelMood;
+  travelStyle: TravelMood | '';
   homeCity: string;
   currency: string;
   notifications: {
@@ -72,6 +72,7 @@ export interface User {
   email: string;
   bio: string;
   avatar?: string;
+  onboardingCompleted?: boolean;
   preferences: UserPreferences;
   favouriteDestinationIds: string[];
 }

@@ -116,6 +116,9 @@ export const CrowdPredictor: React.FC<CrowdPredictorProps> = ({
                 alt={activeDestination.name}
                 variant={activeDestination.artworkVariant}
                 subtitle={activeDestination.location}
+                resolveQuery={activeDestination.name.split('&')[0].trim()}
+                resolveLocation={activeDestination.state}
+                enableLiveResolve={!isOffline}
                 className="w-full h-full"
               />
             </div>

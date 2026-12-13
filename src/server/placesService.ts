@@ -119,18 +119,20 @@ const USER_AGENT = 'TravelLite-GlobalPlanner/2.0 (https://travellite.app; educat
 const GMP_SOLUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
 const CACHE_DIR = path.resolve(process.cwd(), '.cache');
 const OPEN_CATALOG_PATH = path.join(CACHE_DIR, 'open-catalog.json');
+const WIKIMEDIA_PHOTO_CACHE_PATH = path.join(CACHE_DIR, 'wikimedia-photos.json');
 const MAX_OPEN_PLACES = 1800;
+const MAX_WIKIMEDIA_CACHE = 800;
 
 const PHOTO_NAME_REGEX = /^places\/[A-Za-z0-9_-]{4,200}\/photos\/[A-Za-z0-9_-]{4,600}$/;
 const SAFE_PLACE_ID_REGEX = /^[A-Za-z0-9_-]{2,180}$/;
 
 const NON_TRAVEL_TITLE_RE =
-  /\b(disambiguation|election|constituency|mortality|covid-19|pandemic|massacre|bombing|crash|derailment|murder|trial|scandal|census|demographics|economy of|politics of|history of the|list of|timeline of|coat of arms|flag of|mayor of|governor of|archdiocese|diocese|police|prison|jail|hospital|medical college|university of|institute of technology|high school|secondary school|railway accident|airlines flight|terrorist|attack|riots|earthquake|cyclone|floods|famine|championship|tournament|season|football club|cricket team|f\.c\.|municipality|tehsil|taluk|lok sabha|vidhan sabha|assembly|ward no|subdivision|postal code|zip code|area code|radio station|newspaper|television|film|movie|album|song|novel|episode|metro station|bus stand|expressway)\b/i;
+  /\b(disambiguation|election|constituency|mortality|covid-19|pandemic|massacre|bombings?|crashes|crash|derailment|murder|trial|scandal|census|demographics|economy of|politics of|history of the|list of|timeline of|coat of arms|flag of|mayor of|governor of|archdiocese|diocese|police|prison|jail|hospital|medical college|university of|institute of technology|high school|secondary school|railway accident|airlines flight|terrorist|attacks?|riots?|earthquakes?|cyclones?|floods?|explosions?|disasters?|famine|championship|tournament|season|football club|cricket team|f\.c\.|municipality|tehsil|taluk|lok sabha|vidhan sabha|assembly|ward no|subdivision|postal code|zip code|area code|radio station|newspaper|television|film|movie|album|song|novel|episode|metro station|bus stand|expressway)\b/i;
 
 const NON_TRAVEL_DESC_RE =
-  /\b(wikimedia disambiguation|electoral constituency|politician|cricketer|actor|actress|singer|film director|footballer|businessman|businesswoman|indian film|american film|british film|japanese film|television series|studio album|video game|newspaper published|airline accident|administrative division of india|human settlement.*census|subdistrict|community development block)\b/i;
+  /\b(wikimedia disambiguation|electoral constituency|politician|cricketer|actor|actress|singer|film director|footballer|businessman|businesswoman|indian film|american film|british film|japanese film|television series|studio album|video game|newspaper published|airline accident|administrative division of india|human settlement.*census|subdistrict|community development block|terrorist attack|bombing)\b/i;
 
-// Open-licensed catalog store (Wikipedia + OpenStreetMap ONLY — never persists Google Maps Content)
+// Open-licensed catalog store (Wikipedia + OpenStreetMap + Wikimedia Commons ONLY — never persists Google Maps Content)
 const openCatalog = new Map<string, GlobalDestination>();
 const openDedupKey = new Map<string, string>(); // `${source}:${source_place_id}` -> id
 const openRelationships = new Map<string, NearbyRelation[]>();
@@ -138,6 +140,7 @@ const queryResultCache = new Map<
   string,
   { ids: string[]; anchor?: { name: string; lat: number; lng: number; countryCode: string; countryName: string; stateName: string }; providersUsed: string[]; expiresAt: number }
 >();
+const commonsPhotoCache = new Map<string, { images: DestinationImageRecord[]; expiresAt: number }>();
 
 // Ephemeral session-only dedup map for Google Places API (New) — NEVER written to disk (ToS compliant)
 const googleSessionPlaces = new Map<string, { item: GlobalDestination; expiresAt: number }>();
@@ -147,9 +150,16 @@ const googleSessionQueries = new Map<
 >();
 const GOOGLE_SESSION_TTL_MS = 15 * 60 * 1000;
 const OPEN_QUERY_TTL_MS = 30 * 60 * 1000;
+const WIKIMEDIA_PHOTO_TTL_MS = 24 * 60 * 60 * 1000;
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let commonsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let lastDiskLoaded = false;
+let commonsCacheLoaded = false;
+let wikimediaBlockedUntil = 0;
+let googleQuotaBlockedUntil = 0;
+let commonsQueueTail: Promise<void> = Promise.resolve();
+let lastCommonsRequestAt = 0;
 
 export function getGoogleMapsApiKey(): string {
   return (process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || '').trim();
@@ -185,6 +195,41 @@ function makeSafeId(prefix: string, raw: string): string {
   return `${prefix}_${cleaned || 'item'}`;
 }
 
+export function isBadWikiImageUrl(url?: string | null, title?: string): boolean {
+  if (!url || typeof url !== 'string') return true;
+  let decoded = url;
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    decoded = url;
+  }
+  const combined = `${decoded} ${title || ''}`.toLowerCase();
+  if (/\.svg(\.png|\.jpe?g)?([?#]|$)/i.test(decoded)) return true;
+  if (
+    /\b(flag[-_ ]of|locator|location[-_ ]map|coat[-_ ]of[-_ ]arms|emblem[-_ ]of|seal[-_ ]of|blank[-_ ]map|relief[-_ ]map|district[-_ ]location|highlighting[-_ ]|dimos[-_ ]|montage|collage|wikimedia[-_ ]logo|commons[-_ ]logo|wikidata|ambox|stub|disambig|red[-_ ]pog|blue[-_ ]pog|special[-_ ]marker|city[-_ ]map|topo[-_ ]map)\b/i.test(
+      combined
+    )
+  ) {
+    return true;
+  }
+  if (/[._/-](map|flag|logo|icon|coat|emblem|seal|diagram|chart|graph|locator|montage|symbol)[._-]/i.test(combined)) {
+    return true;
+  }
+  if (/(^|\/)(map[-_ ]of|flag[-_ ]of|location[-_ ]of)/i.test(decoded)) return true;
+  return false;
+}
+
+function sanitizeImageRecordList(images: DestinationImageRecord[] | undefined): DestinationImageRecord[] {
+  if (!Array.isArray(images)) return [];
+  return images.filter(
+    (img) =>
+      img &&
+      typeof img.image_url === 'string' &&
+      img.image_url &&
+      (img.image_source === 'google_places' || !isBadWikiImageUrl(img.image_url))
+  );
+}
+
 function ensureOpenCatalogLoaded() {
   if (lastDiskLoaded) return;
   lastDiskLoaded = true;
@@ -195,7 +240,16 @@ function ensureOpenCatalogLoaded() {
     if (parsed && parsed.places && typeof parsed.places === 'object') {
       for (const item of Object.values(parsed.places)) {
         if (item && item.id && item.source !== 'google_places') {
-          openCatalog.set(item.id, item);
+          const cleanImages = sanitizeImageRecordList(item.images);
+          const validMain = item.image_url && !isBadWikiImageUrl(item.image_url) ? item.image_url : '';
+          const nextImageUrl = validMain || cleanImages[0]?.image_url || '';
+          const sanitized: GlobalDestination = {
+            ...item,
+            image_url: nextImageUrl,
+            images: cleanImages,
+            image_attribution: nextImageUrl ? item.image_attribution : 'Open geographic listing',
+          };
+          openCatalog.set(item.id, sanitized);
           openDedupKey.set(`${item.source}:${item.source_place_id}`, item.id);
         }
       }
@@ -208,6 +262,46 @@ function ensureOpenCatalogLoaded() {
   } catch {
     // Ignore corrupt local cache and rebuild lazily from open geo providers
   }
+}
+
+function ensureCommonsCacheLoaded() {
+  if (commonsCacheLoaded) return;
+  commonsCacheLoaded = true;
+  try {
+    if (!fs.existsSync(WIKIMEDIA_PHOTO_CACHE_PATH)) return;
+    const raw = fs.readFileSync(WIKIMEDIA_PHOTO_CACHE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, { images: DestinationImageRecord[]; expiresAt: number }>;
+    const now = Date.now();
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, entry] of Object.entries(parsed)) {
+        if (entry && Array.isArray(entry.images) && entry.expiresAt > now) {
+          const cleaned = sanitizeImageRecordList(entry.images);
+          if (cleaned.length > 0) {
+            commonsPhotoCache.set(k, { images: cleaned, expiresAt: entry.expiresAt });
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt Wikimedia cache
+  }
+}
+
+function scheduleCommonsCacheSave() {
+  if (commonsSaveTimer) return;
+  commonsSaveTimer = setTimeout(() => {
+    commonsSaveTimer = null;
+    try {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      const now = Date.now();
+      const entries = Array.from(commonsPhotoCache.entries())
+        .filter(([, v]) => v.expiresAt > now && v.images.length > 0)
+        .slice(-MAX_WIKIMEDIA_CACHE);
+      fs.writeFileSync(WIKIMEDIA_PHOTO_CACHE_PATH, JSON.stringify(Object.fromEntries(entries)), 'utf8');
+    } catch {
+      // Ignore write failures
+    }
+  }, 1500);
 }
 
 function scheduleOpenCatalogSave() {
@@ -301,7 +395,7 @@ async function fetchJsonWithTimeout<T>(
   url: string,
   init: RequestInit = {},
   timeoutMs = 7000
-): Promise<{ ok: boolean; status: number; data: T | null }> {
+): Promise<{ ok: boolean; status: number; data: T | null; rateLimited?: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -310,21 +404,203 @@ async function fetchJsonWithTimeout<T>(
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) {
-      let errBody: T | null = null;
-      try {
-        errBody = (await res.json()) as T;
-      } catch {
-        errBody = null;
-      }
-      return { ok: false, status: res.status, data: errBody };
+    const text = await res.text();
+    const rateLimited =
+      res.status === 429 || /too many requests/i.test(text);
+    if (rateLimited && url.includes('wikimedia.org') || (rateLimited && url.includes('wikipedia.org'))) {
+      wikimediaBlockedUntil = Date.now() + 20_000;
     }
-    const data = (await res.json()) as T;
-    return { ok: true, status: res.status, data };
+    let parsed: T | null = null;
+    try {
+      parsed = text ? (JSON.parse(text) as T) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok || parsed === null) {
+      return { ok: false, status: rateLimited ? 429 : res.status, data: parsed, rateLimited };
+    }
+    return { ok: true, status: res.status, data: parsed, rateLimited };
   } catch {
     clearTimeout(timer);
     return { ok: false, status: 0, data: null };
   }
+}
+
+async function runSerializedCommons<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = commonsQueueTail;
+  let release!: () => void;
+  commonsQueueTail = new Promise<void>((res) => {
+    release = res;
+  });
+  await prev;
+  try {
+    const elapsed = Date.now() - lastCommonsRequestAt;
+    if (elapsed < 220) {
+      await new Promise((r) => setTimeout(r, 220 - elapsed));
+    }
+    lastCommonsRequestAt = Date.now();
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+export async function searchWikimediaCommonsPhotos(
+  query: string,
+  limit = 4
+): Promise<DestinationImageRecord[]> {
+  const cleaned = query.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  ensureCommonsCacheLoaded();
+  const cacheKey = `${cleaned.toLowerCase()}::${limit}`;
+  const cached = commonsPhotoCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.images;
+  }
+  if (Date.now() < wikimediaBlockedUntil) {
+    return [];
+  }
+
+  return runSerializedCommons(async () => {
+    const recheck = commonsPhotoCache.get(cacheKey);
+    if (recheck && recheck.expiresAt > Date.now()) return recheck.images;
+    if (Date.now() < wikimediaBlockedUntil) return [];
+
+    const url = new URL('https://commons.wikimedia.org/w/api.php');
+    url.searchParams.set('action', 'query');
+    url.searchParams.set('format', 'json');
+    url.searchParams.set('formatversion', '2');
+    url.searchParams.set('generator', 'search');
+    url.searchParams.set('gsrnamespace', '6');
+    url.searchParams.set('gsrlimit', String(Math.min(12, Math.max(4, limit * 3))));
+    url.searchParams.set('gsrsearch', `${cleaned} filetype:bitmap`);
+    url.searchParams.set('prop', 'imageinfo');
+    url.searchParams.set('iiprop', 'url|size|mime|extmetadata');
+    url.searchParams.set('iiurlwidth', '960');
+
+    const res = await fetchJsonWithTimeout<{
+      query?: {
+        pages?: Array<{
+          index?: number;
+          title?: string;
+          imageinfo?: Array<{
+            thumburl?: string;
+            url?: string;
+            width?: number;
+            height?: number;
+            mime?: string;
+            descriptionurl?: string;
+            extmetadata?: { Artist?: { value?: string }; LicenseShortName?: { value?: string } };
+          }>;
+        }>;
+      };
+    }>(url.toString(), { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, 5500);
+
+    if (!res.ok || !res.data?.query?.pages) return [];
+
+    const pages = [...res.data.query.pages].sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+    const results: DestinationImageRecord[] = [];
+    const seenUrls = new Set<string>();
+
+    for (const p of pages) {
+      const info = p.imageinfo?.[0];
+      if (!info) continue;
+      if (info.mime !== 'image/jpeg' && info.mime !== 'image/webp' && info.mime !== 'image/png') continue;
+      const w = info.width ?? 0;
+      const h = info.height ?? 0;
+      if (w < 480 || h < 260) continue;
+      if (h > 0 && (w / h < 0.6 || w / h > 2.8)) continue;
+
+      const imgUrl = safeExternalUrl(info.thumburl || info.url);
+      if (!imgUrl || seenUrls.has(imgUrl) || isBadWikiImageUrl(imgUrl, p.title)) continue;
+      seenUrls.add(imgUrl);
+
+      const rawArtist = (info.extmetadata?.Artist?.value || '').replace(/<[^>]*>/g, '').trim().slice(0, 60);
+      const license = (info.extmetadata?.LicenseShortName?.value || 'CC license')
+        .replace(/<[^>]*>/g, '')
+        .trim()
+        .slice(0, 32);
+
+      results.push({
+        image_url: imgUrl,
+        image_source: 'wikimedia',
+        attribution: rawArtist
+          ? `${rawArtist} · ${license} (Wikimedia Commons)`
+          : `Wikimedia Commons (${license})`,
+        attribution_uri: safeExternalUrl(info.descriptionurl) ?? undefined,
+      });
+      if (results.length >= limit) break;
+    }
+
+    if (results.length > 0) {
+      if (commonsPhotoCache.size > MAX_WIKIMEDIA_CACHE) {
+        const firstKey = commonsPhotoCache.keys().next().value;
+        if (firstKey) commonsPhotoCache.delete(firstKey);
+      }
+      commonsPhotoCache.set(cacheKey, {
+        images: results,
+        expiresAt: Date.now() + WIKIMEDIA_PHOTO_TTL_MS,
+      });
+      scheduleCommonsCacheSave();
+    }
+    return results;
+  });
+}
+
+async function resolveCommonsFileThumb(fileTitleOrName: string): Promise<DestinationImageRecord | null> {
+  const cleaned = fileTitleOrName.trim();
+  if (!cleaned) return null;
+  const title = cleaned.startsWith('File:') ? cleaned : `File:${cleaned}`;
+  if (isBadWikiImageUrl(title, title)) return null;
+  ensureCommonsCacheLoaded();
+  const cacheKey = `file:${title.toLowerCase()}`;
+  const cached = commonsPhotoCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.images[0] ?? null;
+  }
+  if (Date.now() < wikimediaBlockedUntil) return null;
+
+  return runSerializedCommons(async () => {
+    const url = new URL('https://commons.wikimedia.org/w/api.php');
+    url.searchParams.set('action', 'query');
+    url.searchParams.set('format', 'json');
+    url.searchParams.set('formatversion', '2');
+    url.searchParams.set('titles', title);
+    url.searchParams.set('prop', 'imageinfo');
+    url.searchParams.set('iiprop', 'url|size|mime|extmetadata');
+    url.searchParams.set('iiurlwidth', '960');
+    const res = await fetchJsonWithTimeout<{
+      query?: {
+        pages?: Array<{
+          title?: string;
+          imageinfo?: Array<{
+            thumburl?: string;
+            url?: string;
+            mime?: string;
+            descriptionurl?: string;
+            extmetadata?: { Artist?: { value?: string }; LicenseShortName?: { value?: string } };
+          }>;
+        }>;
+      };
+    }>(url.toString(), { headers: { 'User-Agent': USER_AGENT } }, 4500);
+    const info = res.data?.query?.pages?.[0]?.imageinfo?.[0];
+    if (!info || (info.mime !== 'image/jpeg' && info.mime !== 'image/webp' && info.mime !== 'image/png')) {
+      return null;
+    }
+    const imgUrl = safeExternalUrl(info.thumburl || info.url);
+    if (!imgUrl || isBadWikiImageUrl(imgUrl, title)) return null;
+    const rawArtist = (info.extmetadata?.Artist?.value || '').replace(/<[^>]*>/g, '').trim().slice(0, 60);
+    const license = (info.extmetadata?.LicenseShortName?.value || 'CC license').replace(/<[^>]*>/g, '').trim().slice(0, 32);
+    const rec: DestinationImageRecord = {
+      image_url: imgUrl,
+      image_source: 'wikimedia',
+      attribution: rawArtist ? `${rawArtist} · ${license} (Wikimedia Commons)` : `Wikimedia Commons (${license})`,
+      attribution_uri: safeExternalUrl(info.descriptionurl) ?? undefined,
+    };
+    commonsPhotoCache.set(cacheKey, { images: [rec], expiresAt: Date.now() + WIKIMEDIA_PHOTO_TTL_MS });
+    scheduleCommonsCacheSave();
+    return rec;
+  });
 }
 
 function deriveTravelStyles(categoryIds: string[]): string[] {
@@ -904,7 +1180,7 @@ export async function geocodeLocation(query: string, countryCode?: string): Prom
   if (!cleaned) return null;
   const lower = cleaned.toLowerCase();
 
-  // Check alias regions (e.g. Kashmir -> Jammu and Kashmir / Srinagar)
+  // Check canonical travel destination aliases for clean global matching
   if (lower === 'kashmir' || lower === 'jammu and kashmir' || lower === 'jammu & kashmir') {
     return {
       name: 'Kashmir',
@@ -946,6 +1222,72 @@ export async function geocodeLocation(query: string, countryCode?: string): Prom
       countryCode: 'ID',
       countryName: 'Indonesia',
       stateName: 'Bali',
+      isMacro: true,
+    };
+  }
+  if (lower === 'switzerland') {
+    return {
+      name: 'Switzerland',
+      lat: 46.8182,
+      lng: 8.2275,
+      countryCode: 'CH',
+      countryName: 'Switzerland',
+      stateName: '',
+      isMacro: true,
+    };
+  }
+  if (lower === 'white town, pondicherry' || lower === 'white town pondicherry' || lower === 'white town') {
+    return {
+      name: 'White Town, Pondicherry',
+      lat: 11.9341,
+      lng: 79.8306,
+      countryCode: 'IN',
+      countryName: 'India',
+      stateName: 'Puducherry',
+      isMacro: false,
+    };
+  }
+  if (lower === 'pondicherry' || lower === 'puducherry') {
+    return {
+      name: 'Pondicherry',
+      lat: 11.9341,
+      lng: 79.8306,
+      countryCode: 'IN',
+      countryName: 'India',
+      stateName: 'Puducherry',
+      isMacro: true,
+    };
+  }
+  if (lower === 'kolli hills' || lower === 'kollihills') {
+    return {
+      name: 'Kolli Hills',
+      lat: 11.2485,
+      lng: 78.3387,
+      countryCode: 'IN',
+      countryName: 'India',
+      stateName: 'Tamil Nadu',
+      isMacro: true,
+    };
+  }
+  if (lower === 'hogenakkal' || lower === 'hogenakkal falls') {
+    return {
+      name: 'Hogenakkal Falls',
+      lat: 12.1182,
+      lng: 77.7779,
+      countryCode: 'IN',
+      countryName: 'India',
+      stateName: 'Tamil Nadu',
+      isMacro: false,
+    };
+  }
+  if (lower === 'madurai') {
+    return {
+      name: 'Madurai',
+      lat: 9.9252,
+      lng: 78.1198,
+      countryCode: 'IN',
+      countryName: 'India',
+      stateName: 'Tamil Nadu',
       isMacro: true,
     };
   }
@@ -1097,7 +1439,8 @@ function mapWikiPage(
     ? [...baseCats.slice(0, 4), 'hidden-gems']
     : baseCats;
 
-  const thumbUrl = safeExternalUrl(page.thumbnail?.source) ?? '';
+  const rawThumb = safeExternalUrl(page.thumbnail?.source) ?? '';
+  const thumbUrl = rawThumb && !isBadWikiImageUrl(rawThumb, page.title) ? rawThumb : '';
   const wikiUrl = safeExternalUrl(page.fullurl) ?? `https://en.wikipedia.org/?curid=${page.pageid}`;
   const images: DestinationImageRecord[] = thumbUrl
     ? [
@@ -1271,7 +1614,7 @@ async function fetchOpenGeoAround(params: {
     ? `${params.anchorName} ${params.keyword}`
     : params.isBroadRegion
       ? `${params.anchorName} lake mountain waterfall temple palace valley town`
-      : `${params.anchorName} attractions tourist`;
+      : `${params.anchorName}`;
 
   tasks.push(
     queryWikipediaPages({
@@ -1282,21 +1625,27 @@ async function fetchOpenGeoAround(params: {
     })
   );
 
-  if (params.isBroadRegion) {
+  if (params.anchorName.includes(',') || params.keyword) {
     tasks.push(
       queryWikipediaPages({
         generator: 'search',
-        gsrsearch: `places to visit in ${params.anchorName}`,
-        gsrlimit: '18',
+        gsrsearch: params.anchorName,
+        gsrlimit: '10',
         gsrnamespace: '0',
       })
     );
   }
 
   // Exact title lookup for the anchor itself so the main city/region always heads results
+  const altTitle =
+    params.anchorName.toLowerCase() === 'pondicherry'
+      ? 'Puducherry'
+      : params.anchorName.toLowerCase().includes('white town')
+        ? 'White Town, Pondicherry|Puducherry'
+        : params.anchorName;
   tasks.push(
     queryWikipediaPages({
-      titles: params.anchorName,
+      titles: altTitle,
     })
   );
 
@@ -1435,6 +1784,18 @@ async function fetchOverpassPlaces(params: {
       tags.description ||
       `${osmTagLabel.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())} mapped by OpenStreetMap contributors near ${ctx.city_name || ctx.state_name || ctx.country_name}.${cuisineNote}${eleNote}`;
 
+    const osmDirectImg =
+      tags.image && !isBadWikiImageUrl(tags.image, name) ? safeExternalUrl(tags.image) : null;
+    const osmImages: DestinationImageRecord[] = osmDirectImg
+      ? [
+          {
+            image_url: osmDirectImg,
+            image_source: 'openstreetmap',
+            attribution: '© OpenStreetMap contributors (ODbL)',
+          },
+        ]
+      : [];
+
     const item: GlobalDestination = {
       id: `osm_${el.type[0]}_${el.id}`,
       destination_name: name,
@@ -1454,11 +1815,11 @@ async function fetchOverpassPlaces(params: {
       description: desc,
       latitude: lat,
       longitude: lng,
-      image_url: '',
+      image_url: osmDirectImg ?? '',
       image_source: 'openstreetmap',
       image_attribution: '© OpenStreetMap contributors (ODbL)',
-      attribution_uri: undefined,
-      images: [],
+      image_attribution_uri: undefined,
+      images: osmImages,
       estimated_visit_duration: isHotel ? 'Overnight stay' : isFood ? '1–1.5 hours' : visit.duration,
       estimated_entry_fee_usd: isHotel || isFood ? null : visit.entryFeeUsd,
       entry_fee_note: isHotel
@@ -1564,18 +1925,28 @@ const HUB_WIKI_TITLE: Record<string, string> = {
   'city-banff': 'Banff, Alberta',
 };
 
+const HUB_COMMONS_FALLBACK_QUERY: Record<string, string> = {
+  'city-ubud': 'Bali Indonesia landscape',
+  'city-santorini': 'Santorini Oia Greece',
+  'city-interlaken': 'Lauterbrunnen Switzerland Alps',
+  'city-srinagar': 'Dal Lake Srinagar Kashmir',
+  'city-panaji': 'Goa beach palm trees',
+};
+
 let browseBootstrapped = false;
 
 async function ensureBrowseHubsEnriched(inrRate: number) {
   ensureOpenCatalogLoaded();
-  if (browseBootstrapped) return;
   const hubIds = Object.keys(HUB_WIKI_TITLE);
-  const missingTitles = hubIds
-    .filter((id) => !openCatalog.has(`hub_${id}`) || !openCatalog.get(`hub_${id}`)?.image_url)
-    .map((id) => HUB_WIKI_TITLE[id]);
+  const missingHubIds = hubIds.filter((id) => {
+    const existing = openCatalog.get(`hub_${id}`);
+    return !existing || !existing.image_url || isBadWikiImageUrl(existing.image_url);
+  });
 
-  if (missingTitles.length > 0) {
-    // Batch into single MediaWiki call (<= 24 titles)
+  if (browseBootstrapped && missingHubIds.length === 0) return;
+
+  if (missingHubIds.length > 0) {
+    const missingTitles = missingHubIds.map((id) => HUB_WIKI_TITLE[id]);
     const chunks: string[][] = [];
     for (let i = 0; i < missingTitles.length; i += 12) {
       chunks.push(missingTitles.slice(i, i + 12));
@@ -1593,13 +1964,34 @@ async function ensureBrowseHubsEnriched(inrRate: number) {
     for (const city of CITIES) {
       const wikiTitle = HUB_WIKI_TITLE[city.id];
       if (!wikiTitle) continue;
+      if (!missingHubIds.includes(city.id)) continue;
+
       const page =
         byTitle.get(wikiTitle.toLowerCase()) ||
         byTitle.get(city.city_name.toLowerCase());
       const ctx = getFallbackCountryContext(city.country_code, city.country_name, city.state_name, city.city_name);
       const cats = city.categories && city.categories.length > 0 ? city.categories : ['city-sightseeing'];
-      const thumb = safeExternalUrl(page?.thumbnail?.source) ?? '';
+      const rawThumb = safeExternalUrl(page?.thumbnail?.source) ?? '';
+      let thumb = rawThumb && !isBadWikiImageUrl(rawThumb, wikiTitle) ? rawThumb : '';
+      let attr = 'Wikipedia / Wikimedia Commons';
       const wikiUrl = safeExternalUrl(page?.fullurl) ?? `https://en.wikipedia.org/wiki/${encodeURIComponent(wikiTitle)}`;
+      let attrUri: string | undefined = wikiUrl;
+      let imagesList: DestinationImageRecord[] = thumb
+        ? [{ image_url: thumb, image_source: 'wikimedia', attribution: attr, attribution_uri: wikiUrl }]
+        : [];
+
+      if (!thumb) {
+        const commonsQuery =
+          HUB_COMMONS_FALLBACK_QUERY[city.id] || `${city.city_name} ${city.country_name}`;
+        const commonsPhotos = await searchWikimediaCommonsPhotos(commonsQuery, 3);
+        if (commonsPhotos.length > 0) {
+          thumb = commonsPhotos[0].image_url;
+          attr = commonsPhotos[0].attribution;
+          attrUri = commonsPhotos[0].attribution_uri ?? wikiUrl;
+          imagesList = commonsPhotos;
+        }
+      }
+
       const dailyUsd = ctx.base_daily_usd;
       const dailyInr = Math.round((dailyUsd * inrRate) / 50) * 50;
       const views14d = sumPageviews(page?.pageviews);
@@ -1628,11 +2020,9 @@ async function ensureBrowseHubsEnriched(inrRate: number) {
         longitude: city.longitude,
         image_url: thumb,
         image_source: thumb ? 'wikimedia' : 'openstreetmap',
-        image_attribution: thumb ? 'Wikipedia / Wikimedia Commons' : 'TravelLite global gateway index',
-        image_attribution_uri: wikiUrl,
-        images: thumb
-          ? [{ image_url: thumb, image_source: 'wikimedia', attribution: 'Wikipedia / Wikimedia Commons', attribution_uri: wikiUrl }]
-          : [],
+        image_attribution: thumb ? attr : 'TravelLite global gateway index',
+        image_attribution_uri: attrUri,
+        images: imagesList,
         estimated_visit_duration: `${city.suggested_days ?? 3} days`,
         estimated_entry_fee_usd: null,
         entry_fee_note: 'Destination gateway — individual attraction entries vary',
@@ -1665,6 +2055,56 @@ async function ensureBrowseHubsEnriched(inrRate: number) {
     scheduleOpenCatalogSave();
   }
   browseBootstrapped = true;
+}
+
+// Enrich visible page items lacking a valid photograph using Wikimedia Commons (Priority 2)
+async function enrichItemsMissingImages(items: GlobalDestination[], maxLookups = 5): Promise<GlobalDestination[]> {
+  let lookups = 0;
+  const out: GlobalDestination[] = [];
+  for (const item of items) {
+    const hasValidImage =
+      Boolean(item.image_url) &&
+      (item.image_source === 'google_places' || !isBadWikiImageUrl(item.image_url, item.destination_name));
+    if (hasValidImage) {
+      out.push(item);
+      continue;
+    }
+    if (lookups >= maxLookups) {
+      out.push({ ...item, image_url: '', images: sanitizeImageRecordList(item.images) });
+      continue;
+    }
+    lookups += 1;
+    const contextPart =
+      item.city_name && item.city_name.toLowerCase() !== item.destination_name.toLowerCase()
+        ? item.city_name
+        : item.country_name !== 'Global'
+          ? item.country_name
+          : '';
+    let photos = await searchWikimediaCommonsPhotos(
+      [item.destination_name, contextPart].filter(Boolean).join(' '),
+      3
+    );
+    if (photos.length === 0 && contextPart) {
+      photos = await searchWikimediaCommonsPhotos(item.destination_name, 3);
+    }
+    if (photos.length > 0) {
+      const enriched: GlobalDestination = {
+        ...item,
+        image_url: photos[0].image_url,
+        image_source: photos[0].image_source,
+        image_attribution: photos[0].attribution,
+        image_attribution_uri: photos[0].attribution_uri,
+        images: photos,
+      };
+      if (item.source !== 'google_places') {
+        upsertOpenDestination(enriched);
+      }
+      out.push(enriched);
+    } else {
+      out.push({ ...item, image_url: '', images: sanitizeImageRecordList(item.images) });
+    }
+  }
+  return out;
 }
 
 // =========================================================================
@@ -1876,12 +2316,18 @@ export async function browseOrSearchDestinations(filters: SearchFilters, isSearc
   }
 
   const googleKeyAvailable = Boolean(getGoogleMapsApiKey());
-  const preferGoogle = filters.provider === 'google';
+  const useGoogle =
+    googleKeyAvailable &&
+    filters.provider !== 'open' &&
+    !filters.hiddenGemsOnly &&
+    (filters.provider === 'google' ||
+      (isSearchEndpoint && Boolean(locationQuery) && Date.now() >= googleQuotaBlockedUntil));
   let quotaExceeded = false;
   let notice = '';
 
-  // Option A: Explicit Google Places API (New) search (never mixes Google results into non-Google cache)
-  if (preferGoogle && googleKeyAvailable) {
+  // Priority 1: Google Places API (New) when available on active searches or explicit Google mode
+  // Ephemeral session cache ONLY — never mixed into openCatalog or persisted to disk
+  if (useGoogle) {
     const textQuery = [locationQuery || filters.continent || 'scenic travel destinations', catKeywords]
       .filter(Boolean)
       .join(' ');
@@ -1897,7 +2343,11 @@ export async function browseOrSearchDestinations(filters: SearchFilters, isSearc
       pageToken: filters.pageToken,
       inrRate,
     });
-    quotaExceeded = gRes.quotaExceeded;
+    if (gRes.quotaExceeded) {
+      googleQuotaBlockedUntil = Date.now() + 5 * 60_000;
+    }
+    quotaExceeded = filters.provider === 'google' ? gRes.quotaExceeded : false;
+
     if (gRes.items.length > 0) {
       const filtered = applyFiltersAndSort(
         gRes.items,
@@ -1911,8 +2361,9 @@ export async function browseOrSearchDestinations(filters: SearchFilters, isSearc
         qRaw
       );
       const start = (page - 1) * limit;
+      const pageResults = await enrichItemsMissingImages(filtered.slice(start, start + limit), 4);
       return {
-        results: filtered.slice(start, start + limit),
+        results: pageResults,
         pagination: {
           page,
           limit,
@@ -1934,12 +2385,12 @@ export async function browseOrSearchDestinations(filters: SearchFilters, isSearc
         googleConfigured: true,
         quotaExceeded: false,
         providerError: false,
-        notice: 'Live worldwide results retrieved via Google Places API (New).',
+        notice: 'Live worldwide results retrieved via Google Places API (New) with verified photography.',
       };
     }
-    notice = quotaExceeded
-      ? 'Google Places quota was reached. Showing open geographic discovery results from OpenStreetMap & Wikipedia instead.'
-      : 'Google Places returned no direct matches for this query. Showing open geographic discovery results from OpenStreetMap & Wikipedia.';
+    notice = gRes.quotaExceeded
+      ? 'Google Places quota was reached. Showing open geographic discovery results from Wikimedia Commons, Wikipedia & OpenStreetMap instead.'
+      : 'Google Places returned no direct matches for this query. Showing open geographic discovery results from Wikimedia Commons, Wikipedia & OpenStreetMap.';
   }
 
   // Option B: Dynamic Open Geographic Discovery (Nominatim + Wikipedia + cached open catalog)
@@ -2104,9 +2555,10 @@ export async function browseOrSearchDestinations(filters: SearchFilters, isSearc
 
   const total = filtered.length;
   const start = (page - 1) * limit;
+  const pageSlice = await enrichItemsMissingImages(filtered.slice(start, start + limit), 5);
 
   return {
-    results: filtered.slice(start, start + limit),
+    results: pageSlice,
     pagination: {
       page,
       limit,
@@ -2131,7 +2583,7 @@ export async function browseOrSearchDestinations(filters: SearchFilters, isSearc
       notice ||
       (providerError
         ? 'External geographic services are temporarily unreachable. Please retry in a moment.'
-        : 'Discovered dynamically using OpenStreetMap & Wikipedia / Wikimedia Commons open geographic data (switch to Live Google Places for business ratings & hours).'),
+        : 'Discovered dynamically using Wikimedia Commons, Wikipedia & OpenStreetMap open geographic data.'),
   };
 }
 
@@ -2472,8 +2924,9 @@ export async function getNearbyDestinations(params: {
   }
 
   const start = (page - 1) * limit;
+  const pageSlice = await enrichItemsMissingImages(filtered.slice(start, start + limit), 4);
   return {
-    results: filtered.slice(start, start + limit),
+    results: pageSlice,
     pagination: { page, limit, total: filtered.length, hasMore: start + limit < filtered.length },
     radiusKm,
     providersUsed: ['wikipedia', 'openstreetmap'],
@@ -2481,7 +2934,7 @@ export async function getNearbyDestinations(params: {
     notice:
       filtered.length === 0 && (kind === 'hotels' || kind === 'restaurants')
         ? 'No OpenStreetMap stays/eateries responded within this radius right now. Retry or try Google Places live mode.'
-        : `Nearby ${kind} within ${radiusKm} km sourced from OpenStreetMap & Wikipedia.`,
+        : `Nearby ${kind} within ${radiusKm} km sourced from OpenStreetMap, Wikipedia & Wikimedia Commons.`,
   };
 }
 
@@ -2610,6 +3063,7 @@ export async function getHiddenGemsNear(params: {
     });
 
   const start = (page - 1) * limit;
+  const pageSlice = await enrichItemsMissingImages(scored.slice(start, start + limit), 5);
   return {
     anchor: {
       name: anchorName,
@@ -2620,7 +3074,7 @@ export async function getHiddenGemsNear(params: {
       stateName,
     },
     radiusKm,
-    results: scored.slice(start, start + limit),
+    results: pageSlice,
     pagination: {
       page,
       limit,
@@ -2639,13 +3093,27 @@ export async function getDestinationImages(id: string): Promise<{
 }> {
   const { destination, quotaExceeded } = await getDestinationById(id);
   if (!destination) return { images: [], quotaExceeded };
+
+  const list: DestinationImageRecord[] = sanitizeImageRecordList(destination.images);
+  const existingUrls = new Set(list.map((i) => i.image_url));
+
+  // For Google Places entries, keep verified Google photos first and add Wikimedia Commons fallback options
   if (destination.source === 'google_places') {
-    return { images: destination.images, quotaExceeded };
+    const commonsFallback = await searchWikimediaCommonsPhotos(
+      [destination.destination_name, destination.city_name || destination.country_name].filter(Boolean).join(' '),
+      3
+    );
+    for (const img of commonsFallback) {
+      if (!existingUrls.has(img.image_url)) {
+        existingUrls.add(img.image_url);
+        list.push(img);
+      }
+    }
+    return { images: list.slice(0, 6), quotaExceeded };
   }
 
-  // Enrich Wikipedia destination with additional Commons images when viewing detail gallery
-  const list: DestinationImageRecord[] = [...destination.images];
-  if (destination.source === 'wikipedia' && /^\d+$/.test(destination.source_place_id)) {
+  // Enrich Wikipedia / catalog / OpenStreetMap destination with verified Wikipedia + Wikimedia Commons photographs
+  if (destination.source === 'wikipedia' && /^\d+$/.test(destination.source_place_id) && Date.now() >= wikimediaBlockedUntil) {
     const url = new URL('https://en.wikipedia.org/w/api.php');
     url.searchParams.set('action', 'query');
     url.searchParams.set('format', 'json');
@@ -2654,7 +3122,7 @@ export async function getDestinationImages(id: string): Promise<{
     url.searchParams.set('pageids', destination.source_place_id);
     url.searchParams.set('gimlimit', '10');
     url.searchParams.set('prop', 'imageinfo');
-    url.searchParams.set('iiprop', 'url|mime|extmetadata');
+    url.searchParams.set('iiprop', 'url|size|mime|extmetadata');
     url.searchParams.set('iiurlwidth', '960');
 
     const res = await fetchJsonWithTimeout<{
@@ -2664,6 +3132,8 @@ export async function getDestinationImages(id: string): Promise<{
           imageinfo?: Array<{
             thumburl?: string;
             url?: string;
+            width?: number;
+            height?: number;
             mime?: string;
             descriptionurl?: string;
             extmetadata?: { Artist?: { value?: string }; LicenseShortName?: { value?: string } };
@@ -2673,16 +3143,13 @@ export async function getDestinationImages(id: string): Promise<{
     }>(url.toString(), { headers: { 'User-Agent': USER_AGENT } }, 5000);
 
     if (res.ok && res.data?.query?.pages) {
-      const existingUrls = new Set(list.map((i) => i.image_url));
       for (const p of res.data.query.pages) {
-        const title = (p.title || '').toLowerCase();
-        if (/\b(map|logo|icon|flag|coat|emblem|seal|locator|diagram|symbol|stub|commons-logo|wikidata|ambox)\b/.test(title)) {
-          continue;
-        }
+        const title = p.title || '';
         const info = p.imageinfo?.[0];
         if (!info || (info.mime !== 'image/jpeg' && info.mime !== 'image/webp')) continue;
+        if ((info.width ?? 0) < 480 || (info.height ?? 0) < 260) continue;
         const imgUrl = safeExternalUrl(info.thumburl || info.url);
-        if (!imgUrl || existingUrls.has(imgUrl)) continue;
+        if (!imgUrl || existingUrls.has(imgUrl) || isBadWikiImageUrl(imgUrl, title)) continue;
         existingUrls.add(imgUrl);
         const rawArtist = (info.extmetadata?.Artist?.value || '').replace(/<[^>]*>/g, '').trim().slice(0, 60);
         const license = (info.extmetadata?.LicenseShortName?.value || 'CC license').replace(/<[^>]*>/g, '').trim().slice(0, 32);
@@ -2696,7 +3163,86 @@ export async function getDestinationImages(id: string): Promise<{
       }
     }
   }
+
+  if (list.length < 3) {
+    const context =
+      destination.city_name && destination.city_name.toLowerCase() !== destination.destination_name.toLowerCase()
+        ? destination.city_name
+        : destination.country_name !== 'Global'
+          ? destination.country_name
+          : '';
+    const extraCommons = await searchWikimediaCommonsPhotos(
+      [destination.destination_name, context].filter(Boolean).join(' '),
+      4
+    );
+    for (const img of extraCommons) {
+      if (!existingUrls.has(img.image_url)) {
+        existingUrls.add(img.image_url);
+        list.push(img);
+        if (list.length >= 6) break;
+      }
+    }
+  }
+
   return { images: list, quotaExceeded };
+}
+
+export async function resolvePhotosByQuery(params: {
+  name: string;
+  location?: string;
+  preferGoogle?: boolean;
+}): Promise<{ images: DestinationImageRecord[]; quotaExceeded: boolean }> {
+  const cleanName = params.name.trim();
+  const cleanLoc = (params.location || '').trim();
+  if (!cleanName) return { images: [], quotaExceeded: false };
+
+  const collected: DestinationImageRecord[] = [];
+  const seen = new Set<string>();
+  let quotaExceeded = false;
+
+  // Priority 1: Verified Google Places photos (strictly ephemeral session memory, never persisted to disk)
+  const googleKey = getGoogleMapsApiKey();
+  if (params.preferGoogle !== false && googleKey && Date.now() >= googleQuotaBlockedUntil) {
+    const fx = await getExchangeRates();
+    const inrRate = fx.rates.INR ?? 84.5;
+    const textQuery = [cleanName, cleanLoc].filter(Boolean).join(', ');
+    const gRes = await googleTextSearch({ textQuery, pageSize: 3, inrRate });
+    if (gRes.quotaExceeded) {
+      quotaExceeded = true;
+      googleQuotaBlockedUntil = Date.now() + 5 * 60_000;
+    } else if (gRes.items.length > 0) {
+      const needle = normalizeName(cleanName);
+      const best =
+        gRes.items.find((item) => {
+          const itemNorm = normalizeName(item.destination_name);
+          return itemNorm.includes(needle) || needle.includes(itemNorm);
+        }) || gRes.items[0];
+      for (const img of best.images) {
+        if (img.image_url && !seen.has(img.image_url)) {
+          seen.add(img.image_url);
+          collected.push(img);
+        }
+      }
+    }
+  }
+
+  // Priority 2: Relevant Wikimedia Commons photographs with attribution
+  if (collected.length < 3) {
+    const primaryQuery = [cleanName, cleanLoc].filter(Boolean).join(' ');
+    let commons = await searchWikimediaCommonsPhotos(primaryQuery, 4);
+    if (commons.length === 0 && cleanLoc) {
+      commons = await searchWikimediaCommonsPhotos(cleanName, 4);
+    }
+    for (const img of commons) {
+      if (!seen.has(img.image_url)) {
+        seen.add(img.image_url);
+        collected.push(img);
+        if (collected.length >= 6) break;
+      }
+    }
+  }
+
+  return { images: collected, quotaExceeded };
 }
 
 export function getTaxonomyCategories() {

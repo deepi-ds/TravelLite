@@ -9,6 +9,7 @@ import { addDaysISO, calculateDays, isTripCompleted } from '../utils/dateUtils';
 interface MyTripsProps {
   trips: Trip[];
   bookings: Booking[];
+  isOffline?: boolean;
   defaultCity: string;
   prefillDestination: Destination | null;
   onClearPrefill: () => void;
@@ -33,7 +34,7 @@ interface TripFormState {
 const emptyForm = (defaultCity: string): TripFormState => ({
   title: '',
   destination: '',
-  startLocation: defaultCity || 'Chennai',
+  startLocation: defaultCity || '',
   startDate: addDaysISO(14),
   endDate: addDaysISO(15),
   travellers: '2',
@@ -45,6 +46,7 @@ const emptyForm = (defaultCity: string): TripFormState => ({
 export const MyTrips: React.FC<MyTripsProps> = ({
   trips,
   bookings,
+  isOffline = false,
   defaultCity,
   prefillDestination,
   onClearPrefill,
@@ -70,7 +72,7 @@ export const MyTrips: React.FC<MyTripsProps> = ({
     setForm({
       title: `${shortName} Getaway`,
       destination: shortName,
-      startLocation: defaultCity || 'Chennai',
+      startLocation: defaultCity || '',
       startDate: addDaysISO(12),
       endDate: addDaysISO(12 + days - 1),
       travellers: '2',
@@ -242,6 +244,7 @@ export const MyTrips: React.FC<MyTripsProps> = ({
               key={trip.id}
               trip={trip}
               bookings={bookings}
+              isOffline={isOffline}
               onOpen={onOpenTrip}
               onEdit={openEdit}
               onDelete={setDeletingTrip}
@@ -304,7 +307,7 @@ export const MyTrips: React.FC<MyTripsProps> = ({
                     required
                     value={form.startLocation}
                     onChange={(e) => setForm({ ...form, startLocation: e.target.value })}
-                    placeholder="Chennai"
+                    placeholder="e.g., Bengaluru, Chennai"
                     className="w-full min-h-[44px] rounded-xl border border-[#18323B]/15 bg-[#FAF9F4] px-3.5 text-sm text-[#18323B]"
                   />
                 </div>

@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ArrowUpRight, Compass, Heart, MapPin, Star } from 'lucide-react';
 import {
   formatLocationLine,
-  pickArtworkVariant,
   type GlobalDestination,
 } from '../services/globalDestinationService';
 import { DestinationArtwork } from './DestinationArtwork';
@@ -10,6 +9,7 @@ import { DestinationArtwork } from './DestinationArtwork';
 interface GlobalDestinationCardProps {
   destination: GlobalDestination;
   isSaved: boolean;
+  isOffline?: boolean;
   displayCurrency?: string;
   usdRate?: number;
   onToggleSave: (destination: GlobalDestination) => void;
@@ -20,40 +20,35 @@ interface GlobalDestinationCardProps {
 export const GlobalDestinationCard: React.FC<GlobalDestinationCardProps> = ({
   destination,
   isSaved,
+  isOffline = false,
   onToggleSave,
   onOpenDetails,
   onPlanTrip,
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
   const locationLine = formatLocationLine(destination);
-  const artworkVariant = pickArtworkVariant(destination.category_id, destination.destination_name);
-  const showImage = Boolean(destination.image_url && !imgFailed);
 
   return (
     <article className="group bg-white rounded-2xl border border-[#18323B]/8 overflow-hidden flex flex-col transition-shadow hover:shadow-md">
-      <div className="relative aspect-[16/10] bg-[#DDF3ED]/50 overflow-hidden">
+      <div className="relative aspect-[16/10] bg-[#E7EEF0] overflow-hidden">
         <button
           type="button"
           onClick={() => onOpenDetails(destination)}
           className="block w-full h-full text-left cursor-pointer"
           aria-label={`Open details for ${destination.destination_name}`}
         >
-          {showImage ? (
-            <img
-              src={destination.image_url}
-              alt={destination.destination_name}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-            />
-          ) : (
-            <DestinationArtwork
-              variant={artworkVariant}
-              alt={destination.destination_name}
-              className="w-full h-full"
-            />
-          )}
+          <DestinationArtwork
+            src={destination.image_url}
+            imageRecords={destination.images}
+            alt={destination.destination_name}
+            subtitle={locationLine}
+            resolveQuery={destination.destination_name}
+            resolveLocation={locationLine}
+            enableLiveResolve={!isOffline}
+            attribution={destination.image_attribution}
+            showAttribution
+            className="w-full h-full"
+            imgClassName="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          />
         </button>
 
         <button
@@ -65,7 +60,7 @@ export const GlobalDestinationCard: React.FC<GlobalDestinationCardProps> = ({
               : `Save ${destination.destination_name}`
           }
           aria-pressed={isSaved}
-          className="absolute top-3 right-3 min-h-[40px] min-w-[40px] rounded-full bg-white/92 backdrop-blur-xs text-[#18323B] flex items-center justify-center shadow-xs hover:bg-white transition-colors cursor-pointer"
+          className="absolute top-3 right-3 z-10 min-h-[40px] min-w-[40px] rounded-full bg-white/92 backdrop-blur-xs text-[#18323B] flex items-center justify-center shadow-xs hover:bg-white transition-colors cursor-pointer"
         >
           <Heart
             className={`w-4 h-4 ${
@@ -73,12 +68,6 @@ export const GlobalDestinationCard: React.FC<GlobalDestinationCardProps> = ({
             }`}
           />
         </button>
-
-        {showImage && destination.image_attribution && (
-          <span className="absolute bottom-2 left-2.5 right-2.5 text-[10px] text-white/90 drop-shadow-xs truncate pointer-events-none">
-            {destination.image_attribution}
-          </span>
-        )}
       </div>
 
       <div className="p-4 sm:p-5 flex-1 flex flex-col">

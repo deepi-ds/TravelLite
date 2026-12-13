@@ -336,7 +336,7 @@ export const BookingDraftModal: React.FC<BookingDraftModalProps> = ({
                   type="text"
                   value={origin}
                   onChange={(e) => setOrigin(e.target.value)}
-                  placeholder="Chennai Egmore"
+                  placeholder="e.g., Bengaluru, Chennai Egmore"
                   className="w-full min-h-[44px] rounded-xl border border-[#18323B]/15 bg-[#FAF9F4] px-3.5 text-sm text-[#18323B]"
                 />
               </div>

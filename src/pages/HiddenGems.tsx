@@ -425,6 +425,7 @@ export const HiddenGems: React.FC<HiddenGemsProps> = ({
                   key={dest.id}
                   destination={dest}
                   isSaved={savedIds.has(dest.id)}
+                  isOffline={isOffline}
                   displayCurrency={displayCurrency}
                   usdRate={usdRate}
                   onToggleSave={onToggleSave}

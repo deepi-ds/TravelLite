@@ -28,6 +28,7 @@ import { formatDateRange, formatTimestamp, isTripCompleted } from '../utils/date
 interface ProfileProps {
   user: User;
   accountUser: { uid: string; displayName: string | null; email: string | null } | null;
+  isDemoMode: boolean;
   savedGlobalDestinations: CloudSavedDestination[];
   currencies: CurrencyRateItem[];
   destinations: Destination[];
@@ -37,6 +38,8 @@ interface ProfileProps {
   swReady: boolean;
   onSignInGoogle: () => Promise<void>;
   onSignOutGoogle: () => Promise<void>;
+  onEnterDemoMode: () => Promise<void>;
+  onExitDemoMode: () => Promise<void>;
   onOpenSavedGlobal: (saved: CloudSavedDestination) => void;
   onRemoveSavedGlobal: (destinationId: string) => void;
   onToggleOfflinePreview: () => void;
@@ -52,6 +55,7 @@ interface ProfileProps {
 export const Profile: React.FC<ProfileProps> = ({
   user,
   accountUser,
+  isDemoMode,
   savedGlobalDestinations,
   currencies,
   destinations,
@@ -61,6 +65,8 @@ export const Profile: React.FC<ProfileProps> = ({
   swReady,
   onSignInGoogle,
   onSignOutGoogle,
+  onEnterDemoMode,
+  onExitDemoMode,
   onOpenSavedGlobal,
   onRemoveSavedGlobal,
   onToggleOfflinePreview,
@@ -77,7 +83,7 @@ export const Profile: React.FC<ProfileProps> = ({
   const [bio, setBio] = useState(user.bio);
   const [homeCity, setHomeCity] = useState(user.preferences.homeCity);
   const [currency, setCurrency] = useState(user.preferences.currency || 'INR');
-  const [travelStyle, setTravelStyle] = useState<TravelMood>(user.preferences.travelStyle);
+  const [travelStyle, setTravelStyle] = useState<TravelMood | ''>(user.preferences.travelStyle);
   const [authBusy, setAuthBusy] = useState(false);
   const [error, setError] = useState('');
   const [storage, setStorage] = useState<StorageSummary | null>(null);
@@ -136,7 +142,7 @@ export const Profile: React.FC<ProfileProps> = ({
       bio: bio.trim(),
       preferences: {
         ...user.preferences,
-        homeCity: homeCity.trim() || 'Chennai',
+        homeCity: homeCity.trim(),
         currency: (currency || 'INR').toUpperCase(),
         travelStyle,
       },
@@ -288,10 +294,13 @@ export const Profile: React.FC<ProfileProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-xl font-semibold text-[#18323B] truncate">
-                {user.name}
+                {user.name || (isDemoMode ? 'Demo Traveller' : 'Your Profile')}
               </h2>
               <p className="text-xs text-[#5E7680]">
-                {user.preferences.travelStyle} traveller · Home base: {user.preferences.homeCity}
+                {[
+                  user.preferences.travelStyle ? `${user.preferences.travelStyle} traveller` : 'TravelLite member',
+                  user.preferences.homeCity ? `Home base: ${user.preferences.homeCity}` : 'Home city not set',
+                ].join(' · ')}
               </p>
             </div>
           </div>
@@ -340,9 +349,10 @@ export const Profile: React.FC<ProfileProps> = ({
               <select
                 id="prof-style"
                 value={travelStyle}
-                onChange={(e) => setTravelStyle(e.target.value as TravelMood)}
+                onChange={(e) => setTravelStyle(e.target.value as TravelMood | '')}
                 className="w-full min-h-[44px] rounded-xl border border-[#18323B]/15 bg-[#FAF9F4] px-3 text-sm text-[#18323B]"
               >
+                <option value="">Not selected (optional)</option>
                 {TRAVEL_MOODS.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -512,39 +522,62 @@ export const Profile: React.FC<ProfileProps> = ({
               </button>
             </div>
 
-            {!confirmReset ? (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                className="w-full inline-flex items-center justify-center gap-1.5 min-h-[38px] text-xs font-medium text-[#C4462E] hover:underline cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset sample demo data</span>
-              </button>
-            ) : (
-              <div className="rounded-xl bg-[#FAF9F4] p-3 text-xs space-y-2">
-                <p className="text-[#18323B]">Restore all default sample trips, contacts, and bookings?</p>
-                <div className="flex gap-2">
+            {isDemoMode ? (
+              !confirmReset ? (
+                <div className="space-y-1.5 pt-1">
                   <button
                     type="button"
-                    onClick={async () => {
-                      setConfirmReset(false);
-                      await onResetDemoData();
-                      void loadStorage();
-                    }}
-                    className="flex-1 min-h-[36px] rounded-lg bg-[#C4462E] text-white font-semibold cursor-pointer"
+                    onClick={() => setConfirmReset(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 min-h-[38px] text-xs font-medium text-[#C4462E] hover:underline cursor-pointer"
                   >
-                    Confirm reset
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset demo workspace sample data</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="flex-1 min-h-[36px] rounded-lg border border-[#18323B]/15 text-[#18323B] cursor-pointer"
+                    onClick={() => void onExitDemoMode()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 min-h-[36px] text-xs font-medium text-[#4A636C] hover:underline cursor-pointer"
                   >
-                    Cancel
+                    <span>Exit Demo Mode</span>
                   </button>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl bg-[#FAF9F4] p-3 text-xs space-y-2">
+                  <p className="text-[#18323B]">Restore all isolated Demo Mode sample trips, contacts, and bookings?</p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setConfirmReset(false);
+                        await onResetDemoData();
+                        void loadStorage();
+                      }}
+                      className="flex-1 min-h-[36px] rounded-lg bg-[#C4462E] text-white font-semibold cursor-pointer"
+                    >
+                      Confirm reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      className="flex-1 min-h-[36px] rounded-lg border border-[#18323B]/15 text-[#18323B] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : !accountUser ? (
+              <button
+                type="button"
+                onClick={() => void onEnterDemoMode()}
+                className="w-full inline-flex items-center justify-center gap-1.5 min-h-[38px] text-xs font-medium text-[#087F8C] hover:underline cursor-pointer"
+              >
+                <span>Open isolated Demo Mode (sample profile & trips)</span>
+              </button>
+            ) : (
+              <p className="text-[11px] text-[#5E7680] text-center pt-1">
+                Private account storage · Synced exclusively to your Google UID.
+              </p>
             )}
           </div>
         </section>

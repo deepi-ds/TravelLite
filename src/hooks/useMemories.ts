@@ -2,7 +2,12 @@ import { useCallback, useState } from 'react';
 import { createId, deleteItem, getAll, putItem } from '../services/storageService';
 import type { Memory } from '../types';
 
-export function useMemories() {
+interface MemorySyncCallbacks {
+  onUpsert?: (memory: Memory) => void | Promise<void>;
+  onDelete?: (id: string) => void | Promise<void>;
+}
+
+export function useMemories(sync?: MemorySyncCallbacks) {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -11,6 +16,12 @@ export function useMemories() {
     const items = await getAll<Memory>('memories');
     items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     setMemories(items);
+    setLoading(false);
+  }, []);
+
+  const replaceMemories = useCallback((items: Memory[]) => {
+    const sorted = [...items].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    setMemories(sorted);
     setLoading(false);
   }, []);
 
@@ -25,30 +36,40 @@ export function useMemories() {
       setMemories((prev) =>
         [created, ...prev].sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       );
+      void sync?.onUpsert?.(created);
       return created;
     },
-    []
+    [sync]
   );
 
-  const updateMemory = useCallback(async (updated: Memory): Promise<Memory> => {
-    await putItem('memories', updated);
-    setMemories((prev) =>
-      prev
-        .map((m) => (m.id === updated.id ? updated : m))
-        .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-    );
-    return updated;
-  }, []);
+  const updateMemory = useCallback(
+    async (updated: Memory): Promise<Memory> => {
+      await putItem('memories', updated);
+      setMemories((prev) =>
+        prev
+          .map((m) => (m.id === updated.id ? updated : m))
+          .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      );
+      void sync?.onUpsert?.(updated);
+      return updated;
+    },
+    [sync]
+  );
 
-  const removeMemory = useCallback(async (id: string) => {
-    await deleteItem('memories', id);
-    setMemories((prev) => prev.filter((m) => m.id !== id));
-  }, []);
+  const removeMemory = useCallback(
+    async (id: string) => {
+      await deleteItem('memories', id);
+      setMemories((prev) => prev.filter((m) => m.id !== id));
+      void sync?.onDelete?.(id);
+    },
+    [sync]
+  );
 
   return {
     memories,
     loading,
     loadMemories,
+    replaceMemories,
     addMemory,
     updateMemory,
     removeMemory,

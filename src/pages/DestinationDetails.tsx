@@ -31,7 +31,7 @@ import {
   fetchNearbyPlaces,
   formatLocationLine,
   formatMoney,
-  pickArtworkVariant,
+  resolveDestinationPhotos,
   safeHref,
   type DestinationImageRecord,
   type GlobalDestination,
@@ -92,6 +92,9 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
   );
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+  const [heroLoaded, setHeroLoaded] = useState(false);
+  const [detailsSettled, setDetailsSettled] = useState(isOffline);
+  const [liveResolveAttempted, setLiveResolveAttempted] = useState(false);
   const [loading, setLoading] = useState(!initialDestination && !isOffline);
   const [error, setError] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
@@ -116,6 +119,7 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
   // Quick embedded budget widget days selector (2 travellers)
   const [quickDays, setQuickDays] = useState<number>(initialDestination?.suggested_days || 4);
 
+  const heroImgRef = useRef<HTMLImageElement | null>(null);
   const mapSectionRef = useRef<HTMLElement>(null);
   const nearbySectionRef = useRef<HTMLElement>(null);
 
@@ -124,6 +128,8 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
     setDestination(initialDestination);
     setActiveImageIdx(0);
     setFailedUrls({});
+    setHeroLoaded(false);
+    setLiveResolveAttempted(false);
     setQuickDays(initialDestination?.suggested_days || 4);
     if (initialDestination?.images?.length) {
       setGallery(initialDestination.images);
@@ -141,15 +147,17 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
     }
 
     if (isOffline || !destinationId) {
+      setDetailsSettled(true);
       setLoading(false);
       return;
     }
 
     const controller = new AbortController();
+    setDetailsSettled(false);
     setLoading(!initialDestination);
     setError('');
 
-    fetchDestinationDetails(destinationId, controller.signal)
+    const detailsPromise = fetchDestinationDetails(destinationId, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
         const d = res.destination;
@@ -177,7 +185,7 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
         setLoading(false);
       });
 
-    fetchDestinationImages(destinationId, controller.signal)
+    const imagesPromise = fetchDestinationImages(destinationId, controller.signal)
       .then((res) => {
         if (controller.signal.aborted || !res.images?.length) return;
         setGallery((prev) => {
@@ -193,6 +201,12 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
         });
       })
       .catch(() => {});
+
+    Promise.allSettled([detailsPromise, imagesPromise]).then(() => {
+      if (!controller.signal.aborted) {
+        setDetailsSettled(true);
+      }
+    });
 
     return () => {
       controller.abort();
@@ -324,6 +338,61 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
     [gallery, failedUrls]
   );
   const currentImg = validGallery[activeImageIdx] || validGallery[0] || null;
+
+  useEffect(() => {
+    if (activeImageIdx > 0 && activeImageIdx >= validGallery.length) {
+      setActiveImageIdx(0);
+    }
+  }, [activeImageIdx, validGallery.length]);
+
+  useEffect(() => {
+    setHeroLoaded(false);
+    const img = heroImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setHeroLoaded(true);
+    }
+  }, [currentImg?.image_url]);
+
+  // Live resolution fallback if all candidate photos are missing or failed
+  useEffect(() => {
+    if (
+      isOffline ||
+      !destination ||
+      !detailsSettled ||
+      validGallery.length > 0 ||
+      liveResolveAttempted
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    setLiveResolveAttempted(true);
+    resolveDestinationPhotos(
+      {
+        name: destination.destination_name,
+        location: formatLocationLine(destination),
+        preferGoogle: true,
+      },
+      controller.signal
+    )
+      .then((res) => {
+        if (controller.signal.aborted || !res.images?.length) return;
+        setGallery((prev) => {
+          const seen = new Set(prev.map((img) => img.image_url));
+          const merged = [...prev];
+          for (const img of res.images) {
+            if (img.image_url && !seen.has(img.image_url)) {
+              seen.add(img.image_url);
+              merged.push(img);
+            }
+          }
+          return merged.slice(0, 6);
+        });
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+    };
+  }, [isOffline, destination, detailsSettled, validGallery.length, liveResolveAttempted]);
   const mapPlaces = useMemo(() => {
     const seen = new Set<string>();
     const combined: GlobalDestination[] = [];
@@ -404,7 +473,6 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
     .filter((v, i, arr) => Boolean(v && v !== 'Global' && arr.indexOf(v) === i))
     .join(' · ');
 
-  const artworkVariant = pickArtworkVariant(destination.category_id, destination.destination_name);
   const wikiHref = safeHref(destination.wikipedia_url);
   const webHref = safeHref(destination.website_url);
   const mapsHref = safeHref(
@@ -434,23 +502,40 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
       <section className="space-y-2.5">
         <div className="relative rounded-3xl overflow-hidden bg-[#18323B] aspect-[16/9] sm:aspect-[21/9] min-h-[260px]">
           {currentImg ? (
-            <img
-              src={currentImg.image_url}
-              alt={destination.destination_name}
-              referrerPolicy="no-referrer"
-              onError={() =>
-                setFailedUrls((prev) => ({ ...prev, [currentImg.image_url]: true }))
-              }
-              className="w-full h-full object-cover"
-            />
+            <>
+              {!heroLoaded && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-[#22434E] animate-pulse"
+                />
+              )}
+              <img
+                ref={heroImgRef}
+                src={currentImg.image_url}
+                alt={destination.destination_name}
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onLoad={() => setHeroLoaded(true)}
+                onError={() => {
+                  setHeroLoaded(false);
+                  setFailedUrls((prev) => ({ ...prev, [currentImg.image_url]: true }));
+                }}
+                className={`w-full h-full object-cover transition-opacity duration-300 ${
+                  heroLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            </>
           ) : (
             <DestinationArtwork
-              variant={artworkVariant}
+              heroMode
+              enableLiveResolve={false}
               alt={destination.destination_name}
+              subtitle={formatLocationLine(destination)}
               className="w-full h-full"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/88 via-[#18323B]/30 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/88 via-[#18323B]/30 to-transparent pointer-events-none" />
 
           <div className="absolute bottom-0 inset-x-0 p-5 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="min-w-0 max-w-2xl">
@@ -511,6 +596,8 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
                   <img
                     src={img.image_url}
                     alt={`${destination.destination_name} thumbnail ${idx + 1}`}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setFailedUrls((prev) => ({ ...prev, [img.image_url]: true }))}
                     className="w-full h-full object-cover"
@@ -894,6 +981,7 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
                   key={gem.id}
                   destination={gem}
                   isSaved={savedIds.has(gem.id)}
+                  isOffline={isOffline}
                   displayCurrency={displayCurrency}
                   usdRate={usdRate}
                   onToggleSave={onToggleSave}
@@ -979,6 +1067,7 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
                     key={place.id}
                     destination={place}
                     isSaved={savedIds.has(place.id)}
+                    isOffline={isOffline}
                     displayCurrency={displayCurrency}
                     usdRate={usdRate}
                     onToggleSave={onToggleSave}

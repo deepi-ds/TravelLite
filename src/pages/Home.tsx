@@ -74,7 +74,7 @@ export const Home: React.FC<HomeProps> = ({
   onPlanDestination,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [pickedMood, setPickedMood] = useState<TravelMood>(user.preferences.travelStyle || 'Peaceful');
+  const [pickedMood, setPickedMood] = useState<TravelMood | ''>(user.preferences.travelStyle || '');
   const [globalFeatured, setGlobalFeatured] = useState<GlobalDestination[]>([]);
   const [globalLoading, setGlobalLoading] = useState(!isOffline);
 
@@ -103,7 +103,11 @@ export const Home: React.FC<HomeProps> = ({
     };
   }, [isOffline]);
 
-  const firstName = user.name.trim().split(/\s+/)[0] || 'Traveller';
+  useEffect(() => {
+    setPickedMood(user.preferences.travelStyle || '');
+  }, [user.preferences.travelStyle]);
+
+  const firstName = user.name.trim().split(/\s+/)[0] || '';
   const upcomingTrips = trips.filter((t) => !isTripCompleted(t.endDate, t.status));
   const currentTrip = upcomingTrips[0] ?? trips[0];
   const currentSummary = currentTrip ? calculateTripBudget(currentTrip, bookings) : null;
@@ -126,6 +130,8 @@ export const Home: React.FC<HomeProps> = ({
             src={GENERATED_IMAGES.kodaikanal}
             alt="Misty sunrise above mountain lake framed by highland forests"
             variant="mist-hills"
+            heroMode
+            eager
             className="w-full h-full"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/94 via-[#18323B]/50 to-[#18323B]/20" />
@@ -133,7 +139,9 @@ export const Home: React.FC<HomeProps> = ({
 
         <div className="relative z-10 w-full p-6 sm:p-9 lg:p-11 max-w-3xl">
           <p className="text-sm text-[#DDF3ED] font-medium">
-            Welcome back, {firstName} · Plan Smarter. Travel Better. Remember Forever.
+            {firstName
+              ? `Welcome back, ${firstName} · Plan Smarter. Travel Better. Remember Forever.`
+              : 'Welcome to TravelLite · Plan Smarter. Travel Better. Remember Forever.'}
           </p>
           <h1 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[44px] font-semibold tracking-tight text-white leading-[1.15]">
             Discover any destination across India and the world.
@@ -215,10 +223,12 @@ export const Home: React.FC<HomeProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onOpenMood(pickedMood)}
+            onClick={() => onOpenMood(pickedMood || 'Peaceful')}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#087F8C] hover:text-[#06636E] min-h-[40px] cursor-pointer whitespace-nowrap"
           >
-            <span>Match {pickedMood.toLowerCase()} trips</span>
+            <span>
+              {pickedMood ? `Match ${pickedMood.toLowerCase()} trips` : 'Open mood trip planner'}
+            </span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -329,6 +339,7 @@ export const Home: React.FC<HomeProps> = ({
                 key={dest.id}
                 destination={dest}
                 isSaved={savedGlobalIds.has(dest.id)}
+                isOffline={isOffline}
                 displayCurrency={displayCurrency}
                 usdRate={usdRate}
                 onToggleSave={onToggleSaveGlobal}
@@ -344,6 +355,7 @@ export const Home: React.FC<HomeProps> = ({
                 key={dest.id}
                 destination={dest}
                 isFavourite={favSet.has(dest.id)}
+                isOffline={isOffline}
                 onToggleFavourite={onToggleFavourite}
                 onSelect={onSelectDestination}
                 onPlanTrip={onPlanDestination}
@@ -380,6 +392,7 @@ export const Home: React.FC<HomeProps> = ({
               key={dest.id}
               destination={dest}
               isFavourite={favSet.has(dest.id)}
+              isOffline={isOffline}
               onToggleFavourite={onToggleFavourite}
               onSelect={onSelectDestination}
               onPlanTrip={onPlanDestination}
@@ -504,7 +517,13 @@ export const Home: React.FC<HomeProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {upcomingTrips.slice(0, 2).map((trip) => (
-              <TripCard key={trip.id} trip={trip} bookings={bookings} onOpen={onOpenTrip} />
+              <TripCard
+                key={trip.id}
+                trip={trip}
+                bookings={bookings}
+                isOffline={isOffline}
+                onOpen={onOpenTrip}
+              />
             ))}
           </div>
         </section>

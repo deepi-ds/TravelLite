@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private authenticated TravelLite user profile storing travel preferences and home base.",
+      "description": "Private authenticated TravelLite user profile storing travel preferences, favourites, and home base.",
       "type": "object",
       "properties": {
         "uid": {
@@ -27,9 +27,9 @@
         },
         "homeCity": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 120,
-          "description": "Default origin city for trips and budget estimates."
+          "description": "Optional default origin city for trips and budget estimates."
         },
         "currency": {
           "type": "string",
@@ -41,6 +41,7 @@
         "travelStyle": {
           "type": "string",
           "enum": [
+            "",
             "Peaceful",
             "Adventure",
             "Romantic",
@@ -48,7 +49,29 @@
             "Photography",
             "Food Exploration"
           ],
-          "description": "Preferred travel mood."
+          "description": "Preferred travel mood (optional until chosen by user)."
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400,
+          "description": "Optional short personal travel note."
+        },
+        "favouriteDestinationIds": {
+          "type": "array",
+          "description": "Bounded list of reference destination IDs favourited by the user."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether the user has completed fresh-account profile onboarding."
+        },
+        "notifications": {
+          "type": "object",
+          "description": "User notification toggle preferences."
+        },
+        "privacy": {
+          "type": "object",
+          "description": "User privacy toggle preferences."
         },
         "createdAt": {
           "type": "string",
@@ -251,12 +274,166 @@
         "dailyEstimate",
         "createdAt"
       ]
+    },
+    "UserTrip": {
+      "title": "UserTrip",
+      "description": "Owner-only trip plan and daily itinerary saved under the user's account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "destination": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "startLocation": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "startDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "endDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "budget": { "type": "number" },
+        "travellers": { "type": "number" },
+        "mood": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["upcoming", "completed"] },
+        "itinerary": { "type": "array" },
+        "bundleExpenses": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "id",
+        "title",
+        "destination",
+        "startLocation",
+        "startDate",
+        "endDate",
+        "budget",
+        "travellers",
+        "status",
+        "itinerary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserBooking": {
+      "title": "UserBooking",
+      "description": "Owner-only booking draft or external reservation reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["bus", "train", "flight", "hotel", "activity"] },
+        "recordKind": { "type": "string", "enum": ["demo-draft", "manual-external"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "provider": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "providerUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "referenceCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "origin": { "type": "string", "maxLength": 160 },
+        "destination": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "travelDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "returnDate": { "type": "string", "maxLength": 32 },
+        "departureTime": { "type": "string", "maxLength": 32 },
+        "arrivalTime": { "type": "string", "maxLength": 32 },
+        "passengers": { "type": "number" },
+        "seatOrRoomInfo": { "type": "string", "maxLength": 200 },
+        "passengerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "passengerContact": { "type": "string", "maxLength": 120 },
+        "estimatedAmount": { "type": "number" },
+        "reservationStatus": { "type": "string", "enum": ["upcoming", "completed", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["demo-unpaid", "pending-external", "recorded-paid"] },
+        "tripId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "id",
+        "type",
+        "recordKind",
+        "title",
+        "subtitle",
+        "provider",
+        "providerUrl",
+        "referenceCode",
+        "destination",
+        "travelDate",
+        "passengers",
+        "passengerName",
+        "estimatedAmount",
+        "reservationStatus",
+        "paymentStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMemory": {
+      "title": "UserMemory",
+      "description": "Owner-only travel memory metadata (device photos remain stored locally in IndexedDB).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "destination": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mood": { "type": "string", "maxLength": 40 },
+        "artworkVariant": { "type": "string", "maxLength": 64 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "id",
+        "title",
+        "description",
+        "date",
+        "destination",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserEmergencyContact": {
+      "title": "UserEmergencyContact",
+      "description": "Owner-only emergency contact record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "relationship": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "id", "name", "phone", "relationship", "createdAt", "updatedAt"]
+    },
+    "UserPackingItem": {
+      "title": "UserPackingItem",
+      "description": "Owner-only packing checklist item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": ["Clothing", "Footwear", "Essentials", "Documents", "Health", "Weather Gear"]
+        },
+        "isPacked": { "type": "boolean" },
+        "destination": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "id", "name", "category", "isPacked", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private owner-only user profile document storing travel preferences."
+      "description": "Private owner-only user profile document storing travel preferences and favourites."
     },
     "/users/{userId}/savedDestinations/{savedId}": {
       "schema": { "$ref": "#/entities/SavedDestination" },
@@ -265,6 +442,26 @@
     "/users/{userId}/budgetPlans/{planId}": {
       "schema": { "$ref": "#/entities/BudgetPlan" },
       "description": "User's cloud-synced indicative multi-currency travel budget estimates."
+    },
+    "/users/{userId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/UserTrip" },
+      "description": "User's cloud-synced trips and daily itineraries."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/UserBooking" },
+      "description": "User's cloud-synced booking drafts and manual reservation references."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/UserMemory" },
+      "description": "User's cloud-synced travel memory entries."
+    },
+    "/users/{userId}/emergencyContacts/{contactId}": {
+      "schema": { "$ref": "#/entities/UserEmergencyContact" },
+      "description": "User's private emergency contacts."
+    },
+    "/users/{userId}/packingItems/{itemId}": {
+      "schema": { "$ref": "#/entities/UserPackingItem" },
+      "description": "User's personal packing checklist items."
     }
   }
 }

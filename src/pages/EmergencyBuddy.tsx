@@ -63,8 +63,9 @@ export const EmergencyBuddy: React.FC<EmergencyBuddyProps> = ({
   const nearbyList = SAMPLE_NEARBY_SERVICES[selectedCity] ?? [];
 
   const composeMessage = (urgent: boolean): string => {
+    const sender = user.name.trim() || 'a TravelLite traveller';
     const lines = [
-      urgent ? `URGENT CHECK-IN from ${user.name}` : `Trip check-in from ${user.name}`,
+      urgent ? `URGENT CHECK-IN from ${sender}` : `Trip check-in from ${sender}`,
       urgent ? sosNote.trim() : 'Sharing my planned itinerary details via TravelLite.',
     ];
     if (selectedTrip) {
@@ -357,7 +358,7 @@ export const EmergencyBuddy: React.FC<EmergencyBuddyProps> = ({
                 Trusted contacts
               </h2>
               <p className="text-xs text-[#5E7680] mt-0.5">
-                Saved offline inside IndexedDB. Replace sample entries with real personal contacts.
+                Saved privately to your account and offline storage for quick access anytime.
               </p>
             </div>
             <button

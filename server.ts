@@ -20,6 +20,7 @@ import {
   getNearbyDestinations,
   getTaxonomyCategories,
   resolveGooglePhotoUri,
+  resolvePhotosByQuery,
 } from './src/server/placesService.ts';
 import {
   CITIES,
@@ -293,6 +294,22 @@ async function createServer() {
         pagination: { page: 1, limit: 12, total: 0, hasMore: false },
         error: 'Unable to load hidden gems right now. Please retry.',
       });
+    }
+  });
+
+  app.get('/api/destinations/photo-resolve', rateLimit(80), async (req, res) => {
+    try {
+      const name = queryString(req.query.name, 140);
+      const location = queryString(req.query.location, 140);
+      const preferGoogle = req.query.preferGoogle !== 'false';
+      if (!name) {
+        res.status(400).json({ images: [], quotaExceeded: false, error: 'Destination name is required.' });
+        return;
+      }
+      const payload = await resolvePhotosByQuery({ name, location, preferGoogle });
+      res.json(payload);
+    } catch {
+      res.status(500).json({ images: [], quotaExceeded: false, error: 'Unable to resolve destination photos.' });
     }
   });
 

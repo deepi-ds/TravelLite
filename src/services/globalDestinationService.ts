@@ -378,6 +378,64 @@ export function fetchDestinationImages(id: string, signal?: AbortSignal) {
   );
 }
 
+// Strictly ephemeral in-memory cache (never persisted to localStorage/IndexedDB so Google Places photo content is never permanently stored)
+const ephemeralPhotoCache = new Map<
+  string,
+  { images: DestinationImageRecord[]; quotaExceeded: boolean; expiresAt: number }
+>();
+const inflightPhotoResolves = new Map<
+  string,
+  Promise<{ images: DestinationImageRecord[]; quotaExceeded: boolean }>
+>();
+
+export async function resolveDestinationPhotos(
+  params: { name: string; location?: string; preferGoogle?: boolean },
+  signal?: AbortSignal
+): Promise<{ images: DestinationImageRecord[]; quotaExceeded: boolean }> {
+  const cleanName = params.name.trim();
+  if (!cleanName) return { images: [], quotaExceeded: false };
+  const cleanLocation = (params.location || '').trim();
+  const preferGoogle = params.preferGoogle !== false;
+  const cacheKey = `${cleanName.toLowerCase()}|${cleanLocation.toLowerCase()}|${preferGoogle ? 'g' : 'o'}`;
+
+  const cached = ephemeralPhotoCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { images: cached.images, quotaExceeded: cached.quotaExceeded };
+  }
+
+  let promise = inflightPhotoResolves.get(cacheKey);
+  if (!promise) {
+    const sp = new URLSearchParams();
+    sp.set('name', cleanName);
+    if (cleanLocation) sp.set('location', cleanLocation);
+    if (!preferGoogle) sp.set('preferGoogle', 'false');
+
+    promise = apiGet<{ images: DestinationImageRecord[]; quotaExceeded: boolean }>(
+      `/api/destinations/photo-resolve?${sp.toString()}`
+    )
+      .then((res) => {
+        if (ephemeralPhotoCache.size > 150) {
+          ephemeralPhotoCache.clear();
+        }
+        ephemeralPhotoCache.set(cacheKey, {
+          images: res.images || [],
+          quotaExceeded: Boolean(res.quotaExceeded),
+          expiresAt: Date.now() + 5 * 60_000,
+        });
+        return res;
+      })
+      .finally(() => {
+        inflightPhotoResolves.delete(cacheKey);
+      });
+    inflightPhotoResolves.set(cacheKey, promise);
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  return promise;
+}
+
 export function fetchNearbyPlaces(
   id: string,
   params: {

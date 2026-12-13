@@ -12,13 +12,57 @@ import type {
   User,
 } from '../types';
 import { addDaysISO } from '../utils/dateUtils';
-import { GENERATED_IMAGES } from './destinations';
+import { GENERATED_IMAGES, WIKIMEDIA_DESTINATION_IMAGES } from './destinations';
 
-export const DEFAULT_USER: User = {
-  id: 'primary-user',
-  name: 'Ananya Sundaram',
+export const DEMO_RECORD_IDS = {
+  userIds: new Set(['primary-user', 'demo-user']),
+  tripIds: new Set(['trip-kodaikanal-demo', 'trip-mahabs-past']),
+  memoryIds: new Set(['mem-1', 'mem-2', 'mem-3']),
+  contactIds: new Set(['ec-1', 'ec-2']),
+  packingIds: new Set(['pk-1', 'pk-2', 'pk-3', 'pk-4', 'pk-5', 'pk-6', 'pk-7']),
+  bookingIds: new Set(['bk-demo-bus-1', 'bk-demo-hotel-1', 'bk-demo-act-1']),
+};
+
+export function createEmptyUser(overrides?: {
+  id?: string;
+  name?: string;
+  email?: string;
+  bio?: string;
+  homeCity?: string;
+  currency?: string;
+  travelStyle?: User['preferences']['travelStyle'];
+  onboardingCompleted?: boolean;
+}): User {
+  return {
+    id: overrides?.id ?? '',
+    name: overrides?.name ?? '',
+    email: overrides?.email ?? '',
+    bio: overrides?.bio ?? '',
+    onboardingCompleted: overrides?.onboardingCompleted ?? false,
+    preferences: {
+      travelStyle: overrides?.travelStyle ?? '',
+      homeCity: overrides?.homeCity ?? '',
+      currency: overrides?.currency ?? 'INR',
+      notifications: {
+        tripReminders: true,
+        packingAlerts: true,
+        safetyNotices: true,
+      },
+      privacy: {
+        shareLocationInSOS: true,
+        keepJournalLocalOnly: true,
+      },
+    },
+    favouriteDestinationIds: [],
+  };
+}
+
+export const DEMO_USER: User = {
+  id: 'demo-user',
+  name: 'Ananya Sundaram (Demo)',
   email: 'ananya.travels@example.com',
-  bio: 'Weekend hill-station explorer collecting quiet coastal sunrises, filter coffee stops, and train window memories across South India.',
+  bio: 'Sample demonstration profile for previewing TravelLite features.',
+  onboardingCompleted: true,
   preferences: {
     travelStyle: 'Peaceful',
     homeCity: 'Chennai',
@@ -874,6 +918,7 @@ export const SAMPLE_HOTELS: HotelOption[] = [
     reviewCount: 94,
     pricePerNight: 3600,
     roomType: 'Pillared Courtyard Queen Room',
+    image: WIKIMEDIA_DESTINATION_IMAGES.chettinad,
     artworkVariant: 'chettinad-arches',
     facilities: ['Breakfast', 'AC', 'Wi-Fi', 'Parking'],
     cancellationNote: 'Sample reference nightly rate',
@@ -889,6 +934,7 @@ export const SAMPLE_HOTELS: HotelOption[] = [
     reviewCount: 127,
     pricePerNight: 3900,
     roomType: 'Waterfront Veranda Cottage',
+    image: WIKIMEDIA_DESTINATION_IMAGES.alleppey,
     artworkVariant: 'backwater-palms',
     facilities: ['Breakfast', 'AC', 'Wi-Fi', 'Canoe Deck'],
     cancellationNote: 'Verify availability via partner site',
@@ -977,6 +1023,7 @@ export const SAMPLE_ACTIVITIES: ActivityOption[] = [
     description: 'Meet local tile makers crafting geometric lime-and-oxide floor tiles followed by a traditional snack tasting.',
     pricePerPerson: 850,
     meetingPoint: 'Kanadukathan Palace Gate',
+    image: WIKIMEDIA_DESTINATION_IMAGES.chettinad,
     artworkVariant: 'chettinad-arches',
     provider: 'Tamil Nadu Tourism Info',
     providerUrl: 'https://www.tamilnadutourism.tn.gov.in/',
@@ -990,6 +1037,7 @@ export const SAMPLE_ACTIVITIES: ActivityOption[] = [
     description: 'Low-wake canoe route gliding along village walkways, paddy sluices, and morning lotus streams.',
     pricePerPerson: 900,
     meetingPoint: 'Finishing Point Side Dock',
+    image: WIKIMEDIA_DESTINATION_IMAGES.alleppey,
     artworkVariant: 'backwater-palms',
     provider: 'Kerala Tourism Info',
     providerUrl: 'https://www.keralatourism.org/',

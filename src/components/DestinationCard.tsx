@@ -7,6 +7,7 @@ import { DestinationArtwork } from './DestinationArtwork';
 interface DestinationCardProps {
   destination: Destination;
   isFavourite: boolean;
+  isOffline?: boolean;
   onToggleFavourite: (id: string) => void;
   onSelect: (destination: Destination) => void;
   onPlanTrip?: (destination: Destination) => void;
@@ -16,6 +17,7 @@ interface DestinationCardProps {
 export const DestinationCard: React.FC<DestinationCardProps> = ({
   destination,
   isFavourite,
+  isOffline = false,
   onToggleFavourite,
   onSelect,
   onPlanTrip,
@@ -35,6 +37,9 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
             alt={`${destination.name} in ${destination.state}`}
             variant={destination.artworkVariant}
             subtitle={destination.location}
+            resolveQuery={destination.name.split('&')[0].trim()}
+            resolveLocation={destination.state}
+            enableLiveResolve={!isOffline}
             className="w-full h-full"
             imgClassName="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />

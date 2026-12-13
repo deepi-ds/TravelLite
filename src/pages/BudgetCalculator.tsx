@@ -92,7 +92,7 @@ export const BudgetCalculator: React.FC<BudgetCalculatorProps> = ({
   onSavePlan,
   onCreateTripFromEstimate,
 }) => {
-  const [origin, setOrigin] = useState(defaultOrigin || 'Chennai');
+  const [origin, setOrigin] = useState(defaultOrigin || '');
   const [originMeta, setOriginMeta] = useState<{ lat?: number; lng?: number; countryCode?: string }>({});
 
   const [destination, setDestination] = useState(seed?.destination || 'Paris');
@@ -124,6 +124,12 @@ export const BudgetCalculator: React.FC<BudgetCalculatorProps> = ({
   const [error, setError] = useState('');
 
   const currencyList = currencies.length > 0 ? currencies : FALLBACK_CURRENCIES;
+
+  useEffect(() => {
+    if (defaultOrigin && !origin) {
+      setOrigin(defaultOrigin);
+    }
+  }, [defaultOrigin, origin]);
 
   useEffect(() => {
     if (!seed?.destination) return;
@@ -200,11 +206,15 @@ export const BudgetCalculator: React.FC<BudgetCalculatorProps> = ({
     ]
   );
 
-  // Auto-calculate initial estimate on mount or when seeded from DestinationDetails
+  // Auto-calculate initial estimate on mount or when seeded if origin & destination are present
   useEffect(() => {
     if (isOffline) return;
+    const activeOrigin = origin.trim();
+    const activeDest = (seed?.destination || destination).trim();
+    if (!activeOrigin || !activeDest) return;
     void runCalculation({
-      destination: seed?.destination || destination,
+      origin: activeOrigin,
+      destination: activeDest,
       countryCode: seed?.countryCode,
       lat: seed?.lat,
       lng: seed?.lng,

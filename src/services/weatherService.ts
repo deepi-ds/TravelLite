@@ -9,7 +9,7 @@ function matchSampleCity(city: string) {
   );
   if (found) return SAMPLE_WEATHER_BY_CITY[found];
   return {
-    city: city.trim() || 'Chennai',
+    city: city.trim() || 'Regional forecast',
     temperatureC: 27,
     feelsLikeC: 29,
     condition: 'Partly Cloudy',

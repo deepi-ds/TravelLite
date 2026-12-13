@@ -36,7 +36,7 @@ service cloud.firestore {
     }
 
     function isValidTravelStyle(style) {
-      return style in ['Peaceful', 'Adventure', 'Romantic', 'Fun', 'Photography', 'Food Exploration'];
+      return style in ['', 'Peaceful', 'Adventure', 'Romantic', 'Fun', 'Photography', 'Food Exploration'];
     }
 
     function isValidSource(source) {
@@ -47,9 +47,40 @@ service cloud.firestore {
       return travelType in ['solo', 'couple', 'family', 'friends', 'backpacker', 'luxury'];
     }
 
+    function isValidNotificationMap(m) {
+      return m is map
+        && m.keys().hasAll(['tripReminders', 'packingAlerts', 'safetyNotices'])
+        && m.keys().hasOnly(['tripReminders', 'packingAlerts', 'safetyNotices'])
+        && m.tripReminders is bool
+        && m.packingAlerts is bool
+        && m.safetyNotices is bool;
+    }
+
+    function isValidPrivacyMap(m) {
+      return m is map
+        && m.keys().hasAll(['shareLocationInSOS', 'keepJournalLocalOnly'])
+        && m.keys().hasOnly(['shareLocationInSOS', 'keepJournalLocalOnly'])
+        && m.shareLocationInSOS is bool
+        && m.keepJournalLocalOnly is bool;
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'homeCity', 'currency', 'travelStyle', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'homeCity', 'currency', 'travelStyle', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'homeCity',
+          'currency',
+          'travelStyle',
+          'bio',
+          'favouriteDestinationIds',
+          'onboardingCompleted',
+          'notifications',
+          'privacy',
+          'createdAt',
+          'updatedAt'
+        ])
         && data.uid is string
         && data.uid.size() >= 1
         && data.uid.size() <= 128
@@ -62,7 +93,6 @@ service cloud.firestore {
         && data.email.size() >= 3
         && data.email.size() <= 200
         && data.homeCity is string
-        && data.homeCity.size() >= 1
         && data.homeCity.size() <= 120
         && data.currency is string
         && data.currency.size() == 3
@@ -70,6 +100,15 @@ service cloud.firestore {
         && data.travelStyle is string
         && data.travelStyle.size() <= 40
         && isValidTravelStyle(data.travelStyle)
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && (!('favouriteDestinationIds' in data) || (
+          data.favouriteDestinationIds is list
+          && data.favouriteDestinationIds.size() <= 100
+          && (data.favouriteDestinationIds.size() == 0 || (data.favouriteDestinationIds[0] is string && data.favouriteDestinationIds[0].size() <= 128))
+        ))
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+        && (!('notifications' in data) || isValidNotificationMap(data.notifications))
+        && (!('privacy' in data) || isValidPrivacyMap(data.privacy))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -209,6 +248,212 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBundleExpenses(m) {
+      return m is map
+        && m.keys().hasAll(['foodBudget', 'otherExpenses', 'localTransport'])
+        && m.keys().hasOnly(['foodBudget', 'otherExpenses', 'localTransport'])
+        && m.foodBudget is number && m.foodBudget >= 0 && m.foodBudget <= 100000000
+        && m.otherExpenses is number && m.otherExpenses >= 0 && m.otherExpenses <= 100000000
+        && m.localTransport is number && m.localTransport >= 0 && m.localTransport <= 100000000;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'userId',
+          'id',
+          'title',
+          'destination',
+          'startLocation',
+          'startDate',
+          'endDate',
+          'budget',
+          'travellers',
+          'status',
+          'itinerary',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'id',
+          'title',
+          'destination',
+          'startLocation',
+          'startDate',
+          'endDate',
+          'budget',
+          'travellers',
+          'mood',
+          'notes',
+          'status',
+          'itinerary',
+          'bundleExpenses',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.id is string
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 160
+        && data.startLocation is string && data.startLocation.size() <= 160
+        && data.startDate is string && data.startDate.size() >= 1 && data.startDate.size() <= 32
+        && data.endDate is string && data.endDate.size() >= 1 && data.endDate.size() <= 32
+        && data.budget is number && data.budget >= 0 && data.budget <= 1000000000
+        && data.travellers is number && data.travellers >= 1 && data.travellers <= 30
+        && data.status is string && data.status.size() <= 20 && data.status in ['upcoming', 'completed']
+        && data.itinerary is list && data.itinerary.size() <= 30
+        && (data.itinerary.size() == 0 || data.itinerary[0] is map)
+        && (!('mood' in data) || (data.mood is string && data.mood.size() <= 40 && isValidTravelStyle(data.mood)))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('bundleExpenses' in data) || isValidBundleExpenses(data.bundleExpenses))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'userId',
+          'id',
+          'type',
+          'recordKind',
+          'title',
+          'subtitle',
+          'provider',
+          'providerUrl',
+          'referenceCode',
+          'destination',
+          'travelDate',
+          'passengers',
+          'passengerName',
+          'estimatedAmount',
+          'reservationStatus',
+          'paymentStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'id',
+          'type',
+          'recordKind',
+          'title',
+          'subtitle',
+          'provider',
+          'providerUrl',
+          'referenceCode',
+          'origin',
+          'destination',
+          'travelDate',
+          'returnDate',
+          'departureTime',
+          'arrivalTime',
+          'passengers',
+          'seatOrRoomInfo',
+          'passengerName',
+          'passengerContact',
+          'estimatedAmount',
+          'reservationStatus',
+          'paymentStatus',
+          'tripId',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.id is string && isValidId(data.id)
+        && data.type is string && data.type.size() <= 20 && data.type in ['bus', 'train', 'flight', 'hotel', 'activity']
+        && data.recordKind is string && data.recordKind.size() <= 30 && data.recordKind in ['demo-draft', 'manual-external']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subtitle is string && data.subtitle.size() <= 240
+        && data.provider is string && data.provider.size() <= 120
+        && data.providerUrl is string && data.providerUrl.size() <= 500
+        && (data.providerUrl == '' || data.providerUrl.matches('^https?://.*'))
+        && data.referenceCode is string && data.referenceCode.size() >= 1 && data.referenceCode.size() <= 80
+        && (!('origin' in data) || (data.origin is string && data.origin.size() <= 160))
+        && data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 160
+        && data.travelDate is string && data.travelDate.size() >= 1 && data.travelDate.size() <= 32
+        && (!('returnDate' in data) || (data.returnDate is string && data.returnDate.size() <= 32))
+        && (!('departureTime' in data) || (data.departureTime is string && data.departureTime.size() <= 32))
+        && (!('arrivalTime' in data) || (data.arrivalTime is string && data.arrivalTime.size() <= 32))
+        && data.passengers is number && data.passengers >= 1 && data.passengers <= 30
+        && (!('seatOrRoomInfo' in data) || (data.seatOrRoomInfo is string && data.seatOrRoomInfo.size() <= 200))
+        && data.passengerName is string && data.passengerName.size() >= 1 && data.passengerName.size() <= 120
+        && (!('passengerContact' in data) || (data.passengerContact is string && data.passengerContact.size() <= 120))
+        && data.estimatedAmount is number && data.estimatedAmount >= 0 && data.estimatedAmount <= 1000000000
+        && data.reservationStatus is string && data.reservationStatus.size() <= 20 && data.reservationStatus in ['upcoming', 'completed', 'cancelled']
+        && data.paymentStatus is string && data.paymentStatus.size() <= 30 && data.paymentStatus in ['demo-unpaid', 'pending-external', 'recorded-paid']
+        && (!('tripId' in data) || (data.tripId is string && data.tripId.size() <= 128))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll([
+          'userId',
+          'id',
+          'title',
+          'description',
+          'date',
+          'destination',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'id',
+          'title',
+          'description',
+          'date',
+          'destination',
+          'mood',
+          'artworkVariant',
+          'imageUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 3000
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 32
+        && data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 160
+        && (!('mood' in data) || (data.mood is string && data.mood.size() <= 40 && isValidTravelStyle(data.mood)))
+        && (!('artworkVariant' in data) || (data.artworkVariant is string && data.artworkVariant.size() <= 64))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^https://.*') || data.imageUrl.matches('^/src/assets/.*'))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmergencyContact(data) {
+      return data.keys().hasAll(['userId', 'id', 'name', 'phone', 'relationship', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'id', 'name', 'phone', 'relationship', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 40
+        && data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 80
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPackingItem(data) {
+      return data.keys().hasAll(['userId', 'id', 'name', 'category', 'isPacked', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'id', 'name', 'category', 'isPacked', 'destination', 'createdAt', 'updatedAt'])
+        && data.userId is string && isValidId(data.userId) && data.userId == request.auth.uid
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.category is string && data.category.size() <= 30 && data.category in ['Clothing', 'Footwear', 'Essentials', 'Documents', 'Health', 'Weather Gear']
+        && data.isPacked is bool
+        && (!('destination' in data) || (data.destination is string && data.destination.size() <= 140))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Owner-only private user profile (strict PII isolation)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -227,10 +472,22 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'homeCity', 'currency', 'travelStyle', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'homeCity',
+          'currency',
+          'travelStyle',
+          'bio',
+          'favouriteDestinationIds',
+          'onboardingCompleted',
+          'notifications',
+          'privacy',
+          'updatedAt'
+        ]);
       allow delete: if false;
 
-      // Owner-only saved global destinations (Master Gate checks parent user doc)
+      // Owner-only saved global destinations (Master Gate checks parent user doc on single-doc & write ops)
       match /savedDestinations/{savedId} {
         allow get: if isOwner(userId)
           && isValidId(userId)
@@ -238,8 +495,7 @@ service cloud.firestore {
           && parentUserExists(userId);
         allow list: if isOwner(userId)
           && isValidId(userId)
-          && existing().userId == request.auth.uid
-          && parentUserExists(userId);
+          && existing().userId == request.auth.uid;
         allow create: if isVerifiedUser()
           && isOwner(userId)
           && isValidId(userId)
@@ -270,7 +526,7 @@ service cloud.firestore {
           && parentUserExists(userId);
       }
 
-      // Owner-only saved indicative budget plans (Master Gate checks parent user doc)
+      // Owner-only saved indicative budget plans
       match /budgetPlans/{planId} {
         allow get: if isOwner(userId)
           && isValidId(userId)
@@ -278,8 +534,7 @@ service cloud.firestore {
           && parentUserExists(userId);
         allow list: if isOwner(userId)
           && isValidId(userId)
-          && existing().userId == request.auth.uid
-          && parentUserExists(userId);
+          && existing().userId == request.auth.uid;
         allow create: if isVerifiedUser()
           && isOwner(userId)
           && isValidId(userId)
@@ -293,6 +548,247 @@ service cloud.firestore {
           && isOwner(userId)
           && isValidId(userId)
           && isValidId(planId)
+          && parentUserExists(userId);
+      }
+
+      // Owner-only personal trips
+      match /trips/{tripId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tripId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tripId)
+          && isValidTrip(incoming())
+          && incoming().id == tripId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isValidTrip(incoming())
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tripId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'destination',
+            'startLocation',
+            'startDate',
+            'endDate',
+            'budget',
+            'travellers',
+            'mood',
+            'notes',
+            'status',
+            'itinerary',
+            'bundleExpenses',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(tripId)
+          && parentUserExists(userId);
+      }
+
+      // Owner-only personal bookings
+      match /bookings/{bookingId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookingId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookingId)
+          && isValidBooking(incoming())
+          && incoming().id == bookingId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isValidBooking(incoming())
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookingId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'subtitle',
+            'provider',
+            'providerUrl',
+            'origin',
+            'destination',
+            'travelDate',
+            'returnDate',
+            'departureTime',
+            'arrivalTime',
+            'passengers',
+            'seatOrRoomInfo',
+            'passengerName',
+            'passengerContact',
+            'estimatedAmount',
+            'reservationStatus',
+            'paymentStatus',
+            'tripId',
+            'notes',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookingId)
+          && parentUserExists(userId);
+      }
+
+      // Owner-only travel memories metadata
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && isValidMemory(incoming())
+          && incoming().id == memoryId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isValidMemory(incoming())
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'date',
+            'destination',
+            'mood',
+            'artworkVariant',
+            'imageUrl',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && parentUserExists(userId);
+      }
+
+      // Owner-only emergency contacts
+      match /emergencyContacts/{contactId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(contactId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(contactId)
+          && isValidEmergencyContact(incoming())
+          && incoming().id == contactId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isValidEmergencyContact(incoming())
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(contactId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'phone',
+            'relationship',
+            'notes',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(contactId)
+          && parentUserExists(userId);
+      }
+
+      // Owner-only packing checklist items
+      match /packingItems/{itemId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && parentUserExists(userId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && isValidPackingItem(incoming())
+          && incoming().id == itemId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedUser()
+          && isValidPackingItem(incoming())
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'category',
+            'isPacked',
+            'destination',
+            'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
           && parentUserExists(userId);
       }
     }

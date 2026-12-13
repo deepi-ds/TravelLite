@@ -11,6 +11,7 @@ interface MoodPlannerProps {
   destinations: Destination[];
   initialMood?: TravelMood;
   defaultCity: string;
+  isOffline?: boolean;
   onSaveRecommendation: (params: {
     destination: Destination;
     startLocation: string;
@@ -26,11 +27,12 @@ export const MoodPlanner: React.FC<MoodPlannerProps> = ({
   destinations,
   initialMood = 'Peaceful',
   defaultCity,
+  isOffline = false,
   onSaveRecommendation,
   onSelectDestination,
 }) => {
   const [mood, setMood] = useState<TravelMood>(initialMood);
-  const [startLocation, setStartLocation] = useState(defaultCity || 'Chennai');
+  const [startLocation, setStartLocation] = useState(defaultCity || '');
   const [budgetInput, setBudgetInput] = useState('12000');
   const [daysInput, setDaysInput] = useState('2');
   const [travellersInput, setTravellersInput] = useState('2');
@@ -38,7 +40,7 @@ export const MoodPlanner: React.FC<MoodPlannerProps> = ({
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [applied, setApplied] = useState({
     mood: initialMood,
-    startLocation: defaultCity || 'Chennai',
+    startLocation: defaultCity || '',
     budget: 12000,
     days: 2,
     travellers: 2,
@@ -55,10 +57,6 @@ export const MoodPlanner: React.FC<MoodPlannerProps> = ({
     const days = Number(daysInput);
     const travellers = Number(travellersInput);
 
-    if (!startLocation.trim()) {
-      setError('Enter your starting city.');
-      return;
-    }
     if (!Number.isFinite(budget) || budget < 500) {
       setError('Enter a travel budget of at least ₹500.');
       return;
@@ -133,7 +131,7 @@ export const MoodPlanner: React.FC<MoodPlannerProps> = ({
               type="text"
               value={startLocation}
               onChange={(e) => setStartLocation(e.target.value)}
-              placeholder="e.g., Chennai"
+              placeholder="Optional (e.g., Bengaluru, Chennai)"
               className="w-full min-h-[44px] rounded-xl border border-[#18323B]/15 bg-[#FAF9F4] px-3.5 text-sm text-[#18323B]"
             />
           </div>
@@ -212,6 +210,9 @@ export const MoodPlanner: React.FC<MoodPlannerProps> = ({
                   alt={rec.destination.name}
                   variant={rec.destination.artworkVariant}
                   subtitle={rec.destination.location}
+                  resolveQuery={rec.destination.name.split('&')[0].trim()}
+                  resolveLocation={rec.destination.state}
+                  enableLiveResolve={!isOffline}
                   className="w-full h-full"
                 />
               </div>

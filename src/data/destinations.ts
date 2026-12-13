@@ -9,6 +9,27 @@ export const GENERATED_IMAGES = {
   boutiqueResort: '/src/assets/images/dest_boutique_resort_1797048966308.jpg',
 } as const;
 
+export const WIKIMEDIA_DESTINATION_IMAGES = {
+  valparai:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/53/Fishing_Boat_Nets_Sholayar_Valparai_Feb26_A7CR_10156.jpg/960px-Fishing_Boat_Nets_Sholayar_Valparai_Feb26_A7CR_10156.jpg',
+  dhanushkodi:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Dhanushkodi_beach_1.jpg/960px-Dhanushkodi_beach_1.jpg',
+  chettinad:
+    'https://upload.wikimedia.org/wikipedia/commons/9/9d/Chettinad_Mansion_Kanadukathan.jpg',
+  meghamalai:
+    'https://upload.wikimedia.org/wikipedia/commons/1/14/Meghamalai_Falls%2C_Theni_District.jpg',
+  kolliHills:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Agaya_Gangai.JPG/960px-Agaya_Gangai.JPG',
+  madurai:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Madurai%2C_India.jpg/960px-Madurai%2C_India.jpg',
+  hampi:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Virupaksha_-_Inner_Court.jpg/960px-Virupaksha_-_Inner_Court.jpg',
+  alleppey:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/76/Alleppey_backwaters_view_%2C_Kerala_%2C_India_11.jpg/960px-Alleppey_backwaters_view_%2C_Kerala_%2C_India_11.jpg',
+  coorg:
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Madikeri_township%2Ca_birds_eye_view..jpg/960px-Madikeri_township%2Ca_birds_eye_view..jpg',
+} as const;
+
 export const INITIAL_DESTINATIONS: Destination[] = [
   {
     id: 'kodaikanal',
@@ -156,7 +177,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Nature spots',
     description:
       'Reached via 40 misty hairpin curves in the Anaimalai hills, Valparai trades tourist buzz for quiet estates and Nilgiri tahr sightings.',
-    image: GENERATED_IMAGES.boutiqueResort,
+    image: WIKIMEDIA_DESTINATION_IMAGES.valparai,
     artworkVariant: 'coffee-slopes',
     estimatedCost: 2600,
     location: 'Coimbatore District',
@@ -184,6 +205,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Photography locations',
     description:
       'A surreal narrow ribbon of tarmac bordered by deep blue ocean on one side and calm turquoise lagoon near India’s southeastern tip.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.dhanushkodi,
     artworkVariant: 'sandbar-ocean',
     estimatedCost: 2000,
     location: 'Rameswaram Island',
@@ -211,6 +233,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Local food places',
     description:
       'Grand pillared palatial mansions paved in handmade Athangudi tiles paired with one of India’s richest heirloom spice cuisines.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.chettinad,
     artworkVariant: 'chettinad-arches',
     estimatedCost: 2300,
     location: 'Sivaganga District',
@@ -238,6 +261,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Peaceful destinations',
     description:
       'Literally the “Wavy Mountains”, this remote Theni highland cradles mirror-still dams, cardamom slopes, and lingering cloud curtains.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.meghamalai,
     artworkVariant: 'cloud-ridge',
     estimatedCost: 2100,
     location: 'Theni District',
@@ -265,6 +289,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Hidden waterfalls',
     description:
       'An unspoiled Eastern Ghats massif laced with 70 numbered hairpin bends descending to the 300-foot Agaya Gangai gorge waterfall.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.kolliHills,
     artworkVariant: 'hairpin-valley',
     estimatedCost: 1850,
     location: 'Namakkal District',
@@ -292,6 +317,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Local food places',
     description:
       'Centuries-old temple streets alive after dusk with fluffy idlis, fragrant jasmine alleys, flaky parottas, and chilled rose-almond jigarthanda.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.madurai,
     artworkVariant: 'temple-gopuram',
     estimatedCost: 1900,
     location: 'Madurai District',
@@ -319,6 +345,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Historical attractions',
     description:
       'Dramatic copper-granite boulder landscapes cradling sculpted Vijayanagara temples, banana groves, and sweeping sunset hillocks.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.hampi,
     artworkVariant: 'boulder-ruins',
     estimatedCost: 2600,
     location: 'Vijayanagara District',
@@ -346,6 +373,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Peaceful destinations',
     description:
       'Beyond the wide houseboat lagoons lie narrow palm-shaded village canals best explored quietly by wooden shikara canoe at daybreak.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.alleppey,
     artworkVariant: 'backwater-palms',
     estimatedCost: 3400,
     location: 'Alappuzha District',
@@ -373,6 +401,7 @@ export const INITIAL_DESTINATIONS: Destination[] = [
     category: 'Nature spots',
     description:
       'Shade-grown arabica estates scented with wet rain earth, wood-smoke homestays, and rushing streams nestled inside southern Karnataka.',
+    image: WIKIMEDIA_DESTINATION_IMAGES.coorg,
     artworkVariant: 'coffee-slopes',
     estimatedCost: 3000,
     location: 'Kodagu District',

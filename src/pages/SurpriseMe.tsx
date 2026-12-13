@@ -9,6 +9,7 @@ import { formatINR } from '../utils/budgetCalculator';
 interface SurpriseMeProps {
   destinations: Destination[];
   defaultCity: string;
+  isOffline?: boolean;
   onSaveTrip: (params: {
     destination: Destination;
     startLocation: string;
@@ -21,10 +22,11 @@ interface SurpriseMeProps {
 export const SurpriseMe: React.FC<SurpriseMeProps> = ({
   destinations,
   defaultCity,
+  isOffline = false,
   onSaveTrip,
   onSelectDestination,
 }) => {
-  const [startLocation, setStartLocation] = useState(defaultCity || 'Chennai');
+  const [startLocation, setStartLocation] = useState(defaultCity || '');
   const [budgetInput, setBudgetInput] = useState('7500');
   const [daysInput, setDaysInput] = useState('2');
   const [category, setCategory] = useState<DestinationCategory | 'Any'>('Any');
@@ -33,7 +35,7 @@ export const SurpriseMe: React.FC<SurpriseMeProps> = ({
   const [result, setResult] = useState<ReturnType<typeof pickSurpriseDestination> | null>(() =>
     destinations.length > 0
       ? pickSurpriseDestination(destinations, {
-          startLocation: defaultCity || 'Chennai',
+          startLocation: defaultCity || '',
           budget: 7500,
           days: 2,
           category: 'Any',
@@ -46,10 +48,6 @@ export const SurpriseMe: React.FC<SurpriseMeProps> = ({
     e?.preventDefault();
     const budget = Number(budgetInput);
     const days = Number(daysInput);
-    if (!startLocation.trim()) {
-      setError('Enter your starting location.');
-      return;
-    }
     if (!Number.isFinite(budget) || budget < 500) {
       setError('Enter an available budget of at least ₹500.');
       return;
@@ -97,7 +95,7 @@ export const SurpriseMe: React.FC<SurpriseMeProps> = ({
               type="text"
               value={startLocation}
               onChange={(e) => setStartLocation(e.target.value)}
-              placeholder="e.g., Chennai"
+              placeholder="Optional (e.g., Bengaluru, Chennai)"
               className="w-full min-h-[44px] rounded-xl border border-[#18323B]/15 bg-[#FAF9F4] px-3.5 text-sm text-[#18323B]"
             />
           </div>
@@ -179,9 +177,14 @@ export const SurpriseMe: React.FC<SurpriseMeProps> = ({
                   alt={result.destination.name}
                   variant={result.destination.artworkVariant}
                   subtitle={result.destination.location}
+                  resolveQuery={result.destination.name.split('&')[0].trim()}
+                  resolveLocation={result.destination.state}
+                  enableLiveResolve={!isOffline}
+                  heroMode
+                  eager
                   className="w-full h-full"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/80 via-[#18323B]/15 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/80 via-[#18323B]/15 to-transparent pointer-events-none" />
                 <div className="absolute bottom-5 left-5 right-5 text-white">
                   <p className="text-xs text-[#DDF3ED]">
                     Sample recommendation · {result.destination.category} ·{' '}
@@ -254,7 +257,7 @@ export const SurpriseMe: React.FC<SurpriseMeProps> = ({
                     onClick={() =>
                       void onSaveTrip({
                         destination: result.destination,
-                        startLocation: startLocation.trim() || 'Chennai',
+                        startLocation: startLocation.trim(),
                         budget: Math.max(Number(budgetInput) || 6000, result.breakdown.total),
                         days: Math.max(1, Number(daysInput) || 2),
                       })

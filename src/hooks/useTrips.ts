@@ -18,7 +18,12 @@ function normalizeItineraryDays(days: ItineraryDay[], count: number): ItineraryD
   return result;
 }
 
-export function useTrips() {
+interface TripSyncCallbacks {
+  onUpsert?: (trip: Trip) => void | Promise<void>;
+  onDelete?: (tripId: string) => void | Promise<void>;
+}
+
+export function useTrips(sync?: TripSyncCallbacks) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -27,6 +32,12 @@ export function useTrips() {
     const items = await getAll<Trip>('trips');
     items.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
     setTrips(items);
+    setLoading(false);
+  }, []);
+
+  const replaceTrips = useCallback((items: Trip[]) => {
+    const sorted = [...items].sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+    setTrips(sorted);
     setLoading(false);
   }, []);
 
@@ -53,34 +64,43 @@ export function useTrips() {
       setTrips((prev) =>
         [...prev, newTrip].sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''))
       );
+      void sync?.onUpsert?.(newTrip);
       return newTrip;
     },
-    []
+    [sync]
   );
 
-  const updateTrip = useCallback(async (updated: Trip): Promise<Trip> => {
-    const duration = calculateDays(updated.startDate, updated.endDate);
-    const next: Trip = {
-      ...updated,
-      itinerary:
-        updated.itinerary.length < duration
-          ? normalizeItineraryDays(updated.itinerary, duration)
-          : updated.itinerary,
-      updatedAt: new Date().toISOString(),
-    };
-    await putItem('trips', next);
-    setTrips((prev) =>
-      prev
-        .map((t) => (t.id === next.id ? next : t))
-        .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''))
-    );
-    return next;
-  }, []);
+  const updateTrip = useCallback(
+    async (updated: Trip): Promise<Trip> => {
+      const duration = calculateDays(updated.startDate, updated.endDate);
+      const next: Trip = {
+        ...updated,
+        itinerary:
+          updated.itinerary.length < duration
+            ? normalizeItineraryDays(updated.itinerary, duration)
+            : updated.itinerary,
+        updatedAt: new Date().toISOString(),
+      };
+      await putItem('trips', next);
+      setTrips((prev) =>
+        prev
+          .map((t) => (t.id === next.id ? next : t))
+          .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''))
+      );
+      void sync?.onUpsert?.(next);
+      return next;
+    },
+    [sync]
+  );
 
-  const removeTrip = useCallback(async (tripId: string) => {
-    await deleteItem('trips', tripId);
-    setTrips((prev) => prev.filter((t) => t.id !== tripId));
-  }, []);
+  const removeTrip = useCallback(
+    async (tripId: string) => {
+      await deleteItem('trips', tripId);
+      setTrips((prev) => prev.filter((t) => t.id !== tripId));
+      void sync?.onDelete?.(tripId);
+    },
+    [sync]
+  );
 
   const addActivity = useCallback(
     async (
@@ -191,6 +211,7 @@ export function useTrips() {
     trips,
     loading,
     loadTrips,
+    replaceTrips,
     createTrip,
     updateTrip,
     removeTrip,

@@ -69,9 +69,14 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
             alt={destination.name}
             variant={destination.artworkVariant}
             subtitle={destination.location}
+            resolveQuery={destination.name.split('&')[0].trim()}
+            resolveLocation={destination.state}
+            enableLiveResolve={!isOffline}
+            heroMode
+            eager
             className="w-full h-full"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/75 via-[#18323B]/15 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#18323B]/75 via-[#18323B]/15 to-transparent pointer-events-none" />
           <div className="absolute top-3.5 right-3.5 flex items-center gap-2">
             <button
               type="button"
@@ -130,7 +135,9 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
             <p className="text-[15px] text-[#18323B] leading-relaxed">{destination.description}</p>
             <p className="mt-2 text-xs text-[#5E7680]">
               Sample guide note: {destination.crowdNote}
-              {approxKm !== null ? ` Approx. ${approxKm} km road distance estimate from ${homeCity}.` : ''}
+              {homeCity.trim() && approxKm !== null
+                ? ` Approx. ${approxKm} km road distance estimate from ${homeCity}.`
+                : ''}
             </p>
           </div>
 

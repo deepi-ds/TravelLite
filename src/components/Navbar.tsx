@@ -70,12 +70,15 @@ const SUB_ROUTES: RouteKey[] = [
 ];
 
 function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 0) return 'TL';
-  return parts
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('');
+  const trimmed = name.trim();
+  if (!trimmed) return 'TL';
+  const parts = trimmed.split(/\s+/);
+  return (
+    parts
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? '')
+      .join('') || 'TL'
+  );
 }
 
 export const Navbar: React.FC<NavbarProps> = ({

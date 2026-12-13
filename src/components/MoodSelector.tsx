@@ -3,7 +3,7 @@ import { Camera, Compass, Feather, Heart, PartyPopper, Utensils } from 'lucide-r
 import type { TravelMood } from '../types';
 
 interface MoodSelectorProps {
-  selected: TravelMood;
+  selected: TravelMood | '';
   onChange: (mood: TravelMood) => void;
   compact?: boolean;
 }

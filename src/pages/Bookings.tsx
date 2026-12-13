@@ -1118,6 +1118,8 @@ export const Bookings: React.FC<BookingsProps> = ({
                         alt={hotel.name}
                         variant={hotel.artworkVariant}
                         subtitle={hotel.city}
+                        resolveQuery={hotel.city}
+                        enableLiveResolve={!isOffline}
                         className="w-full h-full"
                       />
                     </div>
@@ -1288,6 +1290,8 @@ export const Bookings: React.FC<BookingsProps> = ({
                       alt={act.title}
                       variant={act.artworkVariant}
                       subtitle={act.city}
+                      resolveQuery={act.city}
+                      enableLiveResolve={!isOffline}
                       className="w-full h-full"
                     />
                   </div>
