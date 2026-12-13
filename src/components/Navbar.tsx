@@ -246,7 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </header>
 
       {/* Mobile compact header (up to 767px) — non-sticky to respect mobile 15% sticky cap alongside fixed bottom bar */}
-      <header className="flex md:hidden items-center justify-between gap-3 px-4 h-14 bg-[#FAF9F4] border-b border-[#18323B]/8">
+      <header className="flex md:hidden items-center justify-between gap-3 px-4 h-14 bg-white border-b border-[#18323B]/8">
         {isSubRoute && onBack ? (
           <button
             type="button"

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Compass, Globe, Lock, LogIn, LogOut, ShieldCheck, Sparkles, WifiOff } from 'lucide-react';
+import { Globe, Lock, LogIn, LogOut, ShieldCheck, Sparkles, WifiOff } from 'lucide-react';
 import type { CurrencyRateItem } from '../services/globalDestinationService';
 import type { TravelMood, User } from '../types';
 import { BrandLogo } from './BrandLogo';
@@ -26,7 +26,7 @@ export const WelcomeAuthGate: React.FC<WelcomeAuthGateProps> = ({
       <div className="w-full max-w-2xl mx-auto flex flex-col gap-6">
         <section className="bg-white rounded-3xl border border-[#18323B]/8 p-7 sm:p-8 flex flex-col justify-between gap-6 shadow-sm">
           <div className="space-y-6">
-            <BrandLogo />
+            <BrandLogo size="hero" />
 
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#18323B]">
@@ -98,7 +98,12 @@ export const WelcomeAuthGate: React.FC<WelcomeAuthGateProps> = ({
         <section className="bg-[#18323B] text-white rounded-3xl p-7 sm:p-9 flex flex-col justify-between gap-7">
           <div>
             <div className="inline-flex items-center gap-2.5 bg-white/10 px-3.5 py-1.5 rounded-xl text-xs font-medium text-[#DDF3ED]">
-              <Compass className="w-4 h-4" />
+              <img
+                src="/pwa-192x192.png"
+                alt=""
+                aria-hidden="true"
+                className="w-5 h-5 rounded-md bg-white object-contain shrink-0"
+              />
               <span>TravelLite · Personal Travel Companion</span>
             </div>
 

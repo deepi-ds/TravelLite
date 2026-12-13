@@ -26,16 +26,22 @@ if (IS_DEV_PREVIEW) {
     );
   });
 } else {
-  const CACHE_NAME = 'travellite-shell-v3';
-  const IMAGE_CACHE_NAME = 'travellite-media-v2';
+  const CACHE_NAME = 'travellite-shell-v4';
+  const IMAGE_CACHE_NAME = 'travellite-media-v3';
 
   const HTML_ASSETS = ['/', '/index.html'];
   const STATIC_ASSETS = [
     '/manifest.json',
+    '/favicon.ico',
     '/icon.svg',
     '/pwa-192x192.png',
     '/pwa-512x512.png',
+    '/pwa-maskable-192x192.png',
+    '/pwa-maskable-512x512.png',
     '/apple-touch-icon.png',
+    '/brand-logo.png',
+    '/og-image.png',
+    '/assets/aistudio/TravelLite_logo_square_under_1MB_49000f45.jpg',
     '/src/assets/images/hero_kodaikanal_mist_1797048963925.jpg',
     '/src/assets/images/dest_mahabalipuram_temple_1797048962922.jpg',
     '/src/assets/images/dest_munnar_tea_hills_1797048964887.jpg',
