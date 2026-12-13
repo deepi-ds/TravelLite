@@ -23,47 +23,15 @@ export const WelcomeAuthGate: React.FC<WelcomeAuthGateProps> = ({
 
   return (
     <div className="min-h-dvh bg-[#FAF9F4] text-[#18323B] flex flex-col justify-center px-4 py-10 sm:px-6">
-      <div className="w-full max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="lg:col-span-7 bg-[#18323B] text-white rounded-3xl p-7 sm:p-10 flex flex-col justify-between gap-8">
-          <div>
-            <div className="inline-flex items-center gap-2.5 bg-white/10 px-3.5 py-1.5 rounded-xl text-xs font-medium text-[#DDF3ED]">
-              <Compass className="w-4 h-4" />
-              <span>TravelLite · Personal Travel Companion</span>
-            </div>
-
-            <h1 className="mt-6 font-display text-3xl sm:text-4xl font-semibold tracking-tight leading-[1.15]">
-              Plan smarter trips, budget clearly, and travel offline with confidence.
-            </h1>
-
-            <p className="mt-3 text-sm sm:text-base text-white/80 leading-relaxed">
-              Sign in with Google to start your own private TravelLite workspace. Every new account begins clean — no sample clutter, no shared trips, and full offline access on your device.
-            </p>
-          </div>
-
-          <ul className="space-y-3 text-sm text-white/90">
-            <li className="flex items-start gap-3">
-              <Globe className="w-5 h-5 text-[#DDF3ED] shrink-0 mt-0.5" />
-              <span>Discover worldwide gateways, hidden gems, real destination photos, and detailed daily budgets.</span>
-            </li>
-            <li className="flex items-start gap-3">
-              <Lock className="w-5 h-5 text-[#DDF3ED] shrink-0 mt-0.5" />
-              <span>Your itineraries, bookings, emergency contacts, packing lists, and memories stay strictly isolated to your UID.</span>
-            </li>
-            <li className="flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-[#FF8066] shrink-0 mt-0.5" />
-              <span>Automatic cloud sync paired with local IndexedDB caching so your plans open anywhere.</span>
-            </li>
-          </ul>
-        </section>
-
-        <section className="lg:col-span-5 bg-white rounded-3xl border border-[#18323B]/8 p-7 sm:p-8 flex flex-col justify-between gap-6 shadow-sm">
+      <div className="w-full max-w-2xl mx-auto flex flex-col gap-6">
+        <section className="bg-white rounded-3xl border border-[#18323B]/8 p-7 sm:p-8 flex flex-col justify-between gap-6 shadow-sm">
           <div className="space-y-6">
             <BrandLogo />
 
             <div>
-              <h2 className="font-display text-2xl font-semibold text-[#18323B]">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#18323B]">
                 Welcome to TravelLite
-              </h2>
+              </h1>
               <p className="mt-1.5 text-sm text-[#4A636C] leading-relaxed">
                 Sign in to create your travel profile or resume your saved trips and budgets.
               </p>
@@ -125,6 +93,38 @@ export const WelcomeAuthGate: React.FC<WelcomeAuthGateProps> = ({
               <span>{enteringDemo ? 'Opening Demo Mode...' : 'Try Demo Mode (isolated sample data)'}</span>
             </button>
           </div>
+        </section>
+
+        <section className="bg-[#18323B] text-white rounded-3xl p-7 sm:p-9 flex flex-col justify-between gap-7">
+          <div>
+            <div className="inline-flex items-center gap-2.5 bg-white/10 px-3.5 py-1.5 rounded-xl text-xs font-medium text-[#DDF3ED]">
+              <Compass className="w-4 h-4" />
+              <span>TravelLite · Personal Travel Companion</span>
+            </div>
+
+            <h2 className="mt-5 font-display text-2xl sm:text-3xl font-semibold tracking-tight leading-[1.2]">
+              Plan smarter trips, budget clearly, and travel offline with confidence.
+            </h2>
+
+            <p className="mt-3 text-sm sm:text-base text-white/80 leading-relaxed">
+              Sign in with Google to start your own private TravelLite workspace. Every new account begins clean — no sample clutter, no shared trips, and full offline access on your device.
+            </p>
+          </div>
+
+          <ul className="space-y-3 text-sm text-white/90">
+            <li className="flex items-start gap-3">
+              <Globe className="w-5 h-5 text-[#DDF3ED] shrink-0 mt-0.5" />
+              <span>Discover worldwide gateways, hidden gems, real destination photos, and detailed daily budgets.</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <Lock className="w-5 h-5 text-[#DDF3ED] shrink-0 mt-0.5" />
+              <span>Your itineraries, bookings, emergency contacts, packing lists, and memories stay strictly isolated to your UID.</span>
+            </li>
+            <li className="flex items-start gap-3">
+              <ShieldCheck className="w-5 h-5 text-[#FF8066] shrink-0 mt-0.5" />
+              <span>Automatic cloud sync paired with local IndexedDB caching so your plans open anywhere.</span>
+            </li>
+          </ul>
         </section>
       </div>
     </div>
