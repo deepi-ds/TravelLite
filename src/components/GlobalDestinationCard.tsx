@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { ArrowUpRight, Compass, Heart, MapPin, Star } from 'lucide-react';
 import {
   formatLocationLine,
-  formatMoney,
   pickArtworkVariant,
   type GlobalDestination,
 } from '../services/globalDestinationService';
@@ -21,8 +20,6 @@ interface GlobalDestinationCardProps {
 export const GlobalDestinationCard: React.FC<GlobalDestinationCardProps> = ({
   destination,
   isSaved,
-  displayCurrency = 'INR',
-  usdRate,
   onToggleSave,
   onOpenDetails,
   onPlanTrip,
@@ -31,14 +28,6 @@ export const GlobalDestinationCard: React.FC<GlobalDestinationCardProps> = ({
   const locationLine = formatLocationLine(destination);
   const artworkVariant = pickArtworkVariant(destination.category_id, destination.destination_name);
   const showImage = Boolean(destination.image_url && !imgFailed);
-
-  const dailyAmount =
-    displayCurrency === 'INR'
-      ? destination.average_daily_budget_inr
-      : usdRate
-        ? Math.round(destination.average_daily_budget_usd * usdRate)
-        : destination.average_daily_budget_usd;
-  const shownCurrency = displayCurrency === 'INR' || usdRate ? displayCurrency : 'USD';
 
   return (
     <article className="group bg-white rounded-2xl border border-[#18323B]/8 overflow-hidden flex flex-col transition-shadow hover:shadow-md">
@@ -130,20 +119,15 @@ export const GlobalDestinationCard: React.FC<GlobalDestinationCardProps> = ({
           </p>
         )}
 
-        <div className="mt-4 pt-3.5 border-t border-[#18323B]/8 flex items-end justify-between gap-3">
-          <div>
-            <span className="block text-[11px] text-[#5E7680]">Est. daily budget</span>
-            <span className="font-display text-base font-semibold text-[#18323B] tabular-nums">
-              {formatMoney(dailyAmount, shownCurrency)}
+        <div className="mt-4 pt-3.5 border-t border-[#18323B]/8 flex items-center justify-between gap-3">
+          {destination.rating !== null ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#18323B] tabular-nums">
+              <Star className="w-3.5 h-3.5 fill-[#FF8066] text-[#FF8066]" />
+              {destination.rating.toFixed(1)}
             </span>
-            <span className="text-[11px] text-[#5E7680]"> / day</span>
-            {destination.rating !== null && (
-              <span className="ml-2 inline-flex items-center gap-0.5 text-xs font-medium text-[#18323B] tabular-nums">
-                <Star className="w-3 h-3 fill-[#FF8066] text-[#FF8066]" />
-                {destination.rating.toFixed(1)}
-              </span>
-            )}
-          </div>
+          ) : (
+            <span className="text-xs text-[#5E7680] truncate">{destination.estimated_visit_duration}</span>
+          )}
 
           <div className="flex items-center gap-2 shrink-0">
             <button

@@ -13,6 +13,7 @@ import {
   Heart,
   MapPin,
   PlusCircle,
+  Receipt,
   RefreshCw,
   Star,
   Ticket,
@@ -37,6 +38,7 @@ import {
 } from '../services/globalDestinationService';
 import { fetchWeatherForCity } from '../services/weatherService';
 import type { WeatherData } from '../types';
+import { calculateDailyBudgetBreakdown } from '../utils/dailyBudgetBreakdown';
 
 interface DestinationDetailsProps {
   destinationId: string;
@@ -387,7 +389,12 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
         ? Math.round(destination.average_daily_budget_usd * usdRate)
         : destination.average_daily_budget_usd;
   const shownCurrency = displayCurrency === 'INR' || usdRate ? displayCurrency : 'USD';
-  const quickTotal = Math.round(dailyAmount * quickDays);
+  const dailyBreakdown = calculateDailyBudgetBreakdown(
+    dailyAmount,
+    destination.category_id,
+    destination.place_kind
+  );
+  const quickTotal = Math.round(dailyBreakdown.totalDailyBudget * quickDays);
   const hierarchy = [
     destination.continent,
     destination.country_name,
@@ -678,7 +685,7 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
                 </p>
                 <p className="text-[#4A636C] leading-relaxed tabular-nums">
                   Indicative mid-range share is around{' '}
-                  {formatMoney(dailyAmount * 0.42, shownCurrency)} per person/night. Switch to the Hotels tab below to inspect nearby stays.
+                  {formatMoney(dailyBreakdown.accommodation, shownCurrency)} per person/night. Switch to the Hotels tab below to inspect nearby stays.
                 </p>
               </div>
               <div className="rounded-xl bg-[#FAF9F4] p-4 space-y-1">
@@ -686,7 +693,7 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
                   <Utensils className="w-4 h-4 text-[#087F8C]" /> Food & local eateries
                 </p>
                 <p className="text-[#4A636C] leading-relaxed tabular-nums">
-                  Budget roughly {formatMoney(dailyAmount * 0.25, shownCurrency)} per person/day for casual dining and local specialties around {destination.city_name || destination.country_name}.
+                  Budget roughly {formatMoney(dailyBreakdown.food, shownCurrency)} per person/day for casual dining and local specialties around {destination.city_name || destination.country_name}.
                 </p>
               </div>
               <div className="rounded-xl bg-[#FAF9F4] p-4 space-y-1">
@@ -694,33 +701,90 @@ export const DestinationDetails: React.FC<DestinationDetailsProps> = ({
                   <TrainFront className="w-4 h-4 text-[#087F8C]" /> Local transport
                 </p>
                 <p className="text-[#4A636C] leading-relaxed tabular-nums">
-                  Allow around {formatMoney(dailyAmount * 0.14, shownCurrency)} daily for public transit, rideshares, or short shuttle hops to neighbouring stops.
+                  Allow around {formatMoney(dailyBreakdown.localTransportation, shownCurrency)} daily for public transit, rideshares, or short shuttle hops to neighbouring stops.
                 </p>
               </div>
               <div className="rounded-xl bg-[#FAF9F4] p-4 space-y-1">
                 <p className="font-semibold text-[#18323B] inline-flex items-center gap-1.5">
                   <Footprints className="w-4 h-4 text-[#087F8C]" /> Activities & pacing
                 </p>
-                <p className="text-[#4A636C] leading-relaxed">
-                  Best experienced with early morning starts for {destination.category_name.toLowerCase()}, leaving afternoons free for quieter nearby detours.
+                <p className="text-[#4A636C] leading-relaxed tabular-nums">
+                  Set aside roughly {formatMoney(dailyBreakdown.sightseeingAndActivities, shownCurrency)}/day for {destination.category_name.toLowerCase()} entries and guided experiences, starting early for calmer visits.
                 </p>
               </div>
             </div>
           </section>
         </div>
 
-        {/* Sidebar: Quick Budget Widget + Live Global Weather */}
+        {/* Sidebar: Estimated Daily Budget Breakdown + Live Global Weather */}
         <aside className="lg:col-span-4 space-y-5">
           <div className="bg-white rounded-2xl border border-[#18323B]/8 p-5 space-y-4">
             <div>
-              <p className="text-xs text-[#5E7680]">Indicative on-ground budget</p>
+              <p className="text-xs font-medium text-[#5E7680]">Estimated Daily Budget</p>
               <p className="mt-1 font-display text-2xl font-semibold text-[#18323B] tabular-nums">
-                {formatMoney(dailyAmount, shownCurrency)}
+                {formatMoney(dailyBreakdown.totalDailyBudget, shownCurrency)}
                 <span className="text-xs font-normal text-[#5E7680]"> / person / day</span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#5E7680]">
+                Indicative daily breakdown for {destination.destination_name}
               </p>
             </div>
 
-            <div>
+            <dl className="pt-3 border-t border-[#18323B]/8 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C] inline-flex items-center gap-1.5">
+                  <BedDouble className="w-3.5 h-3.5 text-[#087F8C] shrink-0" />
+                  <span>Accommodation</span>
+                </dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">
+                  {formatMoney(dailyBreakdown.accommodation, shownCurrency)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C] inline-flex items-center gap-1.5">
+                  <Utensils className="w-3.5 h-3.5 text-[#087F8C] shrink-0" />
+                  <span>Food</span>
+                </dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">
+                  {formatMoney(dailyBreakdown.food, shownCurrency)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C] inline-flex items-center gap-1.5">
+                  <TrainFront className="w-3.5 h-3.5 text-[#087F8C] shrink-0" />
+                  <span>Local Transportation</span>
+                </dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">
+                  {formatMoney(dailyBreakdown.localTransportation, shownCurrency)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C] inline-flex items-center gap-1.5">
+                  <Ticket className="w-3.5 h-3.5 text-[#087F8C] shrink-0" />
+                  <span>Sightseeing and Activities</span>
+                </dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">
+                  {formatMoney(dailyBreakdown.sightseeingAndActivities, shownCurrency)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C] inline-flex items-center gap-1.5">
+                  <Receipt className="w-3.5 h-3.5 text-[#087F8C] shrink-0" />
+                  <span>Other Expenses</span>
+                </dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">
+                  {formatMoney(dailyBreakdown.otherExpenses, shownCurrency)}
+                </dd>
+              </div>
+              <div className="pt-2.5 border-t border-[#18323B]/8 flex items-center justify-between gap-2">
+                <dt className="font-semibold text-[#18323B]">Total Estimated Daily Budget</dt>
+                <dd className="font-display text-sm font-semibold text-[#087F8C] tabular-nums">
+                  {formatMoney(dailyBreakdown.totalDailyBudget, shownCurrency)}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="pt-1">
               <span className="block text-[11px] font-medium text-[#5E7680] mb-1.5">
                 Quick stay estimate (1 traveller, excl. flights)
               </span>

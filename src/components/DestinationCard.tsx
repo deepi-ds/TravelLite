@@ -1,7 +1,6 @@
 import React from 'react';
 import { ArrowRight, Heart } from 'lucide-react';
 import type { Destination } from '../types';
-import { formatINR } from '../utils/budgetCalculator';
 import { CrowdIndicator } from './CrowdIndicator';
 import { DestinationArtwork } from './DestinationArtwork';
 
@@ -92,9 +91,8 @@ export const DestinationCard: React.FC<DestinationCardProps> = ({
 
         <div className="mt-3 pt-3 border-t border-[#18323B]/8 flex items-center justify-between gap-2 text-xs">
           <CrowdIndicator level={destination.crowdLevel} compact />
-          <span className="tabular-nums text-[#18323B] font-semibold whitespace-nowrap">
-            Est. {formatINR(destination.estimatedCost)}
-            <span className="font-normal text-[#5E7680]">/day</span>
+          <span className="tabular-nums text-[#5E7680] font-medium whitespace-nowrap">
+            {destination.idealDays} {destination.idealDays === 1 ? 'day' : 'days'} stay
           </span>
         </div>
 

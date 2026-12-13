@@ -3,6 +3,7 @@ import { ExternalLink, Heart, MapPin, Ticket, X } from 'lucide-react';
 import { buildExternalMapUrl, estimateDistanceKm, getConfiguredMapProvider } from '../services/mapService';
 import type { Destination } from '../types';
 import { formatINR } from '../utils/budgetCalculator';
+import { calculateDailyBudgetBreakdown } from '../utils/dailyBudgetBreakdown';
 import { CrowdIndicator } from './CrowdIndicator';
 import { DestinationArtwork } from './DestinationArtwork';
 
@@ -47,6 +48,8 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
     destination.coordinates.lng
   );
   const providerName = getConfiguredMapProvider() === 'google' ? 'Google Maps' : 'OpenStreetMap';
+
+  const breakdown = calculateDailyBudgetBreakdown(destination.estimatedCost, destination.category);
 
   return (
     <div
@@ -100,9 +103,9 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
         <div className="p-5 sm:p-6 space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pb-5 border-b border-[#18323B]/8 text-sm">
             <div>
-              <span className="block text-xs text-[#5E7680]">Sample cost</span>
+              <span className="block text-xs text-[#5E7680]">Est. daily budget</span>
               <span className="font-semibold text-[#18323B] tabular-nums">
-                {formatINR(destination.estimatedCost)}/day
+                {formatINR(breakdown.totalDailyBudget)}/day
               </span>
             </div>
             <div>
@@ -129,6 +132,39 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
               Sample guide note: {destination.crowdNote}
               {approxKm !== null ? ` Approx. ${approxKm} km road distance estimate from ${homeCity}.` : ''}
             </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#FAF9F4] border border-[#18323B]/8 p-4 space-y-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#18323B]">Estimated Daily Budget</h3>
+              <span className="text-[11px] text-[#5E7680]">Per person / day</span>
+            </div>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C]">Accommodation</dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">{formatINR(breakdown.accommodation)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C]">Food</dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">{formatINR(breakdown.food)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C]">Local Transportation</dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">{formatINR(breakdown.localTransportation)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C]">Sightseeing and Activities</dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">{formatINR(breakdown.sightseeingAndActivities)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#4A636C]">Other Expenses</dt>
+                <dd className="font-medium text-[#18323B] tabular-nums">{formatINR(breakdown.otherExpenses)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-[#18323B]/8">
+                <dt className="font-semibold text-[#18323B]">Total Estimated Daily Budget</dt>
+                <dd className="font-semibold text-[#087F8C] tabular-nums">{formatINR(breakdown.totalDailyBudget)}</dd>
+              </div>
+            </dl>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-6">

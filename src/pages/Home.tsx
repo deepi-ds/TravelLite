@@ -118,8 +118,8 @@ export const Home: React.FC<HomeProps> = ({
   };
 
   return (
-    <div className="space-y-10 sm:space-y-12 animate-view-in">
-      {/* Editorial Hero Anchor */}
+    <div className="space-y-8 sm:space-y-10 animate-view-in">
+      {/* 1. Editorial Hero Anchor */}
       <section className="relative rounded-3xl bg-[#18323B] min-h-[340px] sm:min-h-[390px] flex items-end">
         <div className="absolute inset-0 rounded-3xl overflow-hidden">
           <DestinationArtwork
@@ -202,7 +202,193 @@ export const Home: React.FC<HomeProps> = ({
         </div>
       </section>
 
-      {/* Active Trip Summary + Weather Snapshot */}
+      {/* 2. Mood-Based Trip Planner Shortcut */}
+      <section>
+        <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#18323B]">
+              Plan by travel mood
+            </h2>
+            <p className="text-sm text-[#4A636C] mt-0.5">
+              Choose the pace you feel like and tailor a sample budget and duration.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenMood(pickedMood)}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#087F8C] hover:text-[#06636E] min-h-[40px] cursor-pointer whitespace-nowrap"
+          >
+            <span>Match {pickedMood.toLowerCase()} trips</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <MoodSelector
+          selected={pickedMood}
+          compact
+          onChange={(mood) => {
+            setPickedMood(mood);
+            onOpenMood(mood);
+          }}
+        />
+      </section>
+
+      {/* 3. Quick Tools Strip */}
+      <section aria-label="Quick travel companion shortcuts">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+          {[
+            {
+              route: 'hidden-gems' as RouteKey,
+              title: 'Hidden gems',
+              desc: 'Radius scan up to 100 km',
+              icon: Gem,
+            },
+            {
+              route: 'budget-calculator' as RouteKey,
+              title: 'Budget calculator',
+              desc: '26 currencies & 3 tiers',
+              icon: Calculator,
+            },
+            {
+              route: 'bookings' as RouteKey,
+              title: 'Bookings hub',
+              desc: 'Bus, train, flight & stay',
+              icon: Ticket,
+            },
+            {
+              route: 'weather-assistant' as RouteKey,
+              title: 'Weather & packing',
+              desc: 'Forecast notes & checklist',
+              icon: CloudSun,
+            },
+            {
+              route: 'emergency-buddy' as RouteKey,
+              title: 'Emergency buddy',
+              desc: 'SOS toolkit & contacts',
+              icon: ShieldAlert,
+            },
+          ].map(({ route, title, desc, icon: Icon }) => (
+            <button
+              key={route}
+              type="button"
+              onClick={() => onNavigate(route)}
+              className="group bg-white rounded-2xl border border-[#18323B]/8 p-4 text-left transition-colors hover:bg-[#DDF3ED]/35 cursor-pointer flex flex-col justify-between min-h-[104px]"
+            >
+              <Icon className="w-5 h-5 text-[#087F8C]" />
+              <div className="mt-3">
+                <span className="block font-display text-sm font-semibold text-[#18323B] group-hover:text-[#087F8C] transition-colors">
+                  {title}
+                </span>
+                <span className="block text-xs text-[#5E7680] mt-0.5 leading-snug">{desc}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. Global Gateways Discovery Strip */}
+      <section>
+        <div className="flex items-end justify-between gap-4 mb-4">
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#18323B]">
+              {isOffline ? 'Cached destinations' : 'Global gateways to start exploring'}
+            </h2>
+            <p className="text-sm text-[#4A636C] mt-0.5">
+              {isOffline
+                ? 'Offline reference routes available without an internet connection.'
+                : 'Live pan-India and international destinations with interactive maps, nearby spots, and indicative budgets.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('explore')}
+            className="inline-flex items-center gap-1 text-sm font-medium text-[#087F8C] hover:text-[#06636E] whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
+          >
+            <span>Explore worldwide</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {!isOffline && globalLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 animate-pulse">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="bg-white rounded-2xl border border-[#18323B]/8 overflow-hidden">
+                <div className="aspect-[16/10] bg-[#DDF3ED]/50" />
+                <div className="p-5 space-y-2.5">
+                  <div className="h-3 w-1/3 rounded bg-[#18323B]/10" />
+                  <div className="h-5 w-3/4 rounded bg-[#18323B]/12" />
+                  <div className="h-9 w-full rounded bg-[#18323B]/8" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : !isOffline && globalFeatured.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {globalFeatured.map((dest) => (
+              <GlobalDestinationCard
+                key={dest.id}
+                destination={dest}
+                isSaved={savedGlobalIds.has(dest.id)}
+                displayCurrency={displayCurrency}
+                usdRate={usdRate}
+                onToggleSave={onToggleSaveGlobal}
+                onOpenDetails={onOpenGlobalDetails}
+                onPlanTrip={onPlanGlobalDestination}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {popularFallback.map((dest) => (
+              <DestinationCard
+                key={dest.id}
+                destination={dest}
+                isFavourite={favSet.has(dest.id)}
+                onToggleFavourite={onToggleFavourite}
+                onSelect={onSelectDestination}
+                onPlanTrip={onPlanDestination}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Hidden Gems Preview */}
+      <section>
+        <div className="flex items-end justify-between gap-4 mb-4">
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#18323B]">
+              Hidden gems worth the detour
+            </h2>
+            <p className="text-sm text-[#4A636C] mt-0.5">
+              Offline reference detours below, or open the radius explorer to scan near any city worldwide.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('hidden-gems')}
+            className="inline-flex items-center gap-1 text-sm font-medium text-[#087F8C] hover:text-[#06636E] whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
+          >
+            <span>Explore worldwide gems</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {hiddenGemsFallback.map((dest) => (
+            <DestinationCard
+              key={dest.id}
+              destination={dest}
+              isFavourite={favSet.has(dest.id)}
+              onToggleFavourite={onToggleFavourite}
+              onSelect={onSelectDestination}
+              onPlanTrip={onPlanDestination}
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* 6. Active Trip Summary + Weather Snapshot */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         <div className="lg:col-span-2 bg-white rounded-2xl border border-[#18323B]/8 p-6 flex flex-col justify-between">
           {currentTrip && currentSummary ? (
@@ -292,192 +478,6 @@ export const Home: React.FC<HomeProps> = ({
           loading={weatherLoading}
           onOpenAssistant={() => onNavigate('weather-assistant')}
         />
-      </section>
-
-      {/* Quick Tools Strip */}
-      <section aria-label="Quick travel companion shortcuts">
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-          {[
-            {
-              route: 'hidden-gems' as RouteKey,
-              title: 'Hidden gems',
-              desc: 'Radius scan up to 100 km',
-              icon: Gem,
-            },
-            {
-              route: 'budget-calculator' as RouteKey,
-              title: 'Budget calculator',
-              desc: '26 currencies & 3 tiers',
-              icon: Calculator,
-            },
-            {
-              route: 'bookings' as RouteKey,
-              title: 'Bookings hub',
-              desc: 'Bus, train, flight & stay',
-              icon: Ticket,
-            },
-            {
-              route: 'weather-assistant' as RouteKey,
-              title: 'Weather & packing',
-              desc: 'Forecast notes & checklist',
-              icon: CloudSun,
-            },
-            {
-              route: 'emergency-buddy' as RouteKey,
-              title: 'Emergency buddy',
-              desc: 'SOS toolkit & contacts',
-              icon: ShieldAlert,
-            },
-          ].map(({ route, title, desc, icon: Icon }) => (
-            <button
-              key={route}
-              type="button"
-              onClick={() => onNavigate(route)}
-              className="group bg-white rounded-2xl border border-[#18323B]/8 p-4 text-left transition-colors hover:bg-[#DDF3ED]/35 cursor-pointer flex flex-col justify-between min-h-[104px]"
-            >
-              <Icon className="w-5 h-5 text-[#087F8C]" />
-              <div className="mt-3">
-                <span className="block font-display text-sm font-semibold text-[#18323B] group-hover:text-[#087F8C] transition-colors">
-                  {title}
-                </span>
-                <span className="block text-xs text-[#5E7680] mt-0.5 leading-snug">{desc}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Global Gateways Discovery Strip */}
-      <section>
-        <div className="flex items-end justify-between gap-4 mb-4">
-          <div>
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#18323B]">
-              {isOffline ? 'Cached destinations' : 'Global gateways to start exploring'}
-            </h2>
-            <p className="text-sm text-[#4A636C] mt-0.5">
-              {isOffline
-                ? 'Offline reference routes available without an internet connection.'
-                : 'Live pan-India and international destinations with interactive maps, nearby spots, and indicative budgets.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('explore')}
-            className="inline-flex items-center gap-1 text-sm font-medium text-[#087F8C] hover:text-[#06636E] whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
-          >
-            <span>Explore worldwide</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {!isOffline && globalLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 animate-pulse">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="bg-white rounded-2xl border border-[#18323B]/8 overflow-hidden">
-                <div className="aspect-[16/10] bg-[#DDF3ED]/50" />
-                <div className="p-5 space-y-2.5">
-                  <div className="h-3 w-1/3 rounded bg-[#18323B]/10" />
-                  <div className="h-5 w-3/4 rounded bg-[#18323B]/12" />
-                  <div className="h-9 w-full rounded bg-[#18323B]/8" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : !isOffline && globalFeatured.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {globalFeatured.map((dest) => (
-              <GlobalDestinationCard
-                key={dest.id}
-                destination={dest}
-                isSaved={savedGlobalIds.has(dest.id)}
-                displayCurrency={displayCurrency}
-                usdRate={usdRate}
-                onToggleSave={onToggleSaveGlobal}
-                onOpenDetails={onOpenGlobalDetails}
-                onPlanTrip={onPlanGlobalDestination}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {popularFallback.map((dest) => (
-              <DestinationCard
-                key={dest.id}
-                destination={dest}
-                isFavourite={favSet.has(dest.id)}
-                onToggleFavourite={onToggleFavourite}
-                onSelect={onSelectDestination}
-                onPlanTrip={onPlanDestination}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Mood-Based Trip Planner Shortcut */}
-      <section>
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
-          <div>
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#18323B]">
-              Plan by travel mood
-            </h2>
-            <p className="text-sm text-[#4A636C] mt-0.5">
-              Choose the pace you feel like and tailor a sample budget and duration.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onOpenMood(pickedMood)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#087F8C] hover:text-[#06636E] min-h-[40px] cursor-pointer whitespace-nowrap"
-          >
-            <span>Match {pickedMood.toLowerCase()} trips</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        <MoodSelector
-          selected={pickedMood}
-          compact
-          onChange={(mood) => {
-            setPickedMood(mood);
-            onOpenMood(mood);
-          }}
-        />
-      </section>
-
-      {/* Hidden Gems Preview */}
-      <section>
-        <div className="flex items-end justify-between gap-4 mb-4">
-          <div>
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#18323B]">
-              Hidden gems worth the detour
-            </h2>
-            <p className="text-sm text-[#4A636C] mt-0.5">
-              Offline reference detours below, or open the radius explorer to scan near any city worldwide.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('hidden-gems')}
-            className="inline-flex items-center gap-1 text-sm font-medium text-[#087F8C] hover:text-[#06636E] whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
-          >
-            <span>Explore worldwide gems</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {hiddenGemsFallback.map((dest) => (
-            <DestinationCard
-              key={dest.id}
-              destination={dest}
-              isFavourite={favSet.has(dest.id)}
-              onToggleFavourite={onToggleFavourite}
-              onSelect={onSelectDestination}
-              onPlanTrip={onPlanDestination}
-            />
-          ))}
-        </div>
       </section>
 
       {/* Upcoming Trips */}
